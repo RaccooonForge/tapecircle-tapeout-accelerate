@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TapeCircle · TapeOut Accelerate Demo</title>
+  <meta name="description" content="TapeCircle 在 X Layer 上的操作演示，包含群内打开 DeWEB、查询 Test1 藏品与关联钱包。">
+  <link rel="icon" href="./TapeCircle-Logo-256x256.png">
+  <style>
+    :root { color-scheme: dark; font-family: system-ui,"Microsoft YaHei",sans-serif; color: #f4f1ff; background: #0b101d; }
+    body { margin: 0; }
+    main { width: min(60rem,calc(100% - 2rem)); margin: 3rem auto; }
+    header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.25rem; }
+    header img { width: 3.6rem; height: 3.6rem; border-radius: 0.8rem; }
+    h1 { margin: 0; font-size: clamp(1.3rem,4vw,2rem); }
+    p { margin: 0.35rem 0 0; color: #b9c3da; line-height: 1.5; }
+    video { display: block; width: 100%; aspect-ratio: 22/15; max-height: 75vh; border-radius: 0.75rem; background: #070b14; }
+    nav { display: flex; gap: 1.3rem; margin-top: 1.25rem; flex-wrap: wrap; }
+    a { color: #c8c2ff; text-underline-offset: 0.25em; }
+    a:focus-visible, video:focus-visible { outline: 2px solid #a7a2ff; outline-offset: 4px; }
+    @media (max-width: 37rem) { main { margin-top: 1.5rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="./TapeCircle-Logo-256x256.png" width="58" height="58" alt="">
+      <div>
+        <h1>TapeCircle 评审演示</h1>
+        <p>X Layer TapeOut Accelerate</p>
+      </div>
+    </header>
+    <video controls playsinline preload="metadata" src="./TapeCircle-Accelerate-Demo.mp4" aria-label="TapeCircle 项目演示"></video>
+    <nav aria-label="项目链接">
+      <a href="https://tapecircle.space/">打开 TapeCircle</a>
+      <a href="https://github.com/RaccooonForge/tapecircle-tapeout-accelerate">项目说明与源码</a>
+      <a href="./TapeCircle-Accelerate-Demo.mp4" download>下载视频</a>
+    </nav>
+  </main>
+</body>
+</html>
