@@ -964,11 +964,11 @@ class ChainService:
 
     def get(self, uid, path, query):
         if path == '/api/chain/portfolio':
-            if query and query != {'scope': ['platform']}:
+            if query:
                 self.fail('资产估值范围无效', 'invalid_chain_request')
             if not self.runtime.networks:
                 self.fail('链上资产暂未配置', 'chain_not_configured', 503)
-            return self.execute(lambda: self.portfolio.get(uid, platform_only=bool(query)))
+            return self.execute(lambda: self.portfolio.get(uid))
         if path == '/api/chain/owned-nfts':
             return self.execute(lambda: self.owned_nfts(uid,query))
         if path == '/api/chain/admission-owned-nfts':

@@ -111,10 +111,10 @@ class IdentityService:
     def wallet_choices(self, db, uid):
         login_addresses = [row[0] for row in db.execute(
             "SELECT subject FROM auth_subjects WHERE user_id=? AND provider='wallet' ORDER BY created,subject", (uid,))]
-        return login_addresses, []
+        return login_addresses
 
     def primary_wallet(self, db, uid, *, choices=None):
-        login_addresses, _ = self.wallet_choices(db, uid) if choices is None else choices
+        login_addresses = self.wallet_choices(db, uid) if choices is None else choices
         saved = db.execute('SELECT address FROM identity_primary_wallets WHERE user_id=?', (uid,)).fetchone()
         external = saved[0] if saved else None
         if external and external not in login_addresses and not db.execute('''SELECT 1 FROM identity_wallets
@@ -124,11 +124,11 @@ class IdentityService:
             linked = db.execute("""SELECT address FROM identity_wallets
                 WHERE user_id=? AND proof_kind='eip191-personal-sign' ORDER BY linked,address LIMIT 1""", (uid,)).fetchone()
             external = login_addresses[0] if login_addresses else linked[0] if linked else None
-        return {'kind': 'external', 'address': external, 'platformAddress': None}
+        return {'kind': 'external', 'address': external}
 
     @staticmethod
     def preferred_address(primary, addresses):
-        return next((value for value in (primary['address'], primary['platformAddress']) if value in addresses), None)
+        return primary['address'] if primary['address'] in addresses else None
 
     def set_primary_wallet(self, uid, body):
         self.fields(body, {'address','syncPacketReceivers'})
@@ -140,11 +140,10 @@ class IdentityService:
             self.user(db, uid)
             self.store.moderation.assert_active(db, uid)
             choices = self.wallet_choices(db, uid)
-            login_addresses, _ = choices
             if address:
                 linked = db.execute('''SELECT 1 FROM identity_wallets WHERE user_id=? AND address=?
                     AND proof_kind='eip191-personal-sign' ''', (uid, address)).fetchone()
-                if not linked and address not in login_addresses:
+                if not linked and address not in choices:
                     self.fail('只能选择本人已验证的钱包', 'linked_wallet_required', 403)
                 db.execute('''INSERT INTO identity_primary_wallets(user_id,address) VALUES(?,?)
                     ON CONFLICT(user_id) DO UPDATE SET address=excluded.address''', (uid, address))
@@ -196,7 +195,7 @@ class IdentityService:
                 "domain": domain, "uri": uri, "challengeLifetimeSeconds": CHALLENGE_SECONDS,
                 "chains": [{"chainId": k, "name": v} for k, v in CHAINS.items()],
                 "networkCapabilities": matrix,
-                "primaryWallet": primary, "packetReceivers": receivers, "loginWalletAddresses": choices[0], "platformWalletAddresses": choices[1],
+                "primaryWallet": primary, "packetReceivers": receivers, "loginWalletAddresses": choices,
                 "wallets": wallets, "walletLimit":16,"linkedAddressCount":len({w['address'] for w in wallets}),"communityIdentities": records,
                 "transferVerification": transfer}
 

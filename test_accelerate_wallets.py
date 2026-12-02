@@ -86,10 +86,10 @@ class WalletProofFlow(unittest.TestCase):
         )
         self.assertEqual({row["address"] for row in self.store.chain.wallets(uid)},
                          {first.address.lower(), second.address.lower()})
-        self.request("/api/platform-wallet/export", {"kind": "private-key"}, status=404)
         with self.store.connect() as db:
-            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        self.assertFalse(any(name.startswith("platform_wallet") for name in tables))
+            columns = {row["name"] for table in ("identity_wallets", "identity_wallet_networks", "identity_primary_wallets")
+                       for row in db.execute(f"PRAGMA table_info({table})")}
+        self.assertEqual(columns, {"address", "user_id", "chain_id", "linked", "proof_kind", "gate_enabled"})
 
 
 if __name__ == "__main__":
