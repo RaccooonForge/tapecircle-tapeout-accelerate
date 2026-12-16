@@ -27,6 +27,8 @@ TapeCircle 是面向 X Layer 社区的聊天、社区运营和链上工具平台
 
 ## 运行评审源码
 
+[V286 增量补丁](./TapeCircle-V286-UI-YouTape.patch)包含界面更新和 YouTape 首帧封面。下载补丁后，按文件开头的步骤在解压后的源码上应用并构建。
+
 下载并解压 `TapeCircle-Accelerate-Source.zip`，切换到其中的 `TapeCircle` 目录。需要 Python 3.11 或以上。构建后的网页资源包含在源码包中。
 
 ```sh

@@ -1,0 +1,1946 @@
+TapeCircle V286 | 界面更新与 YouTape 首帧封面
+
+适用版本：RaccooonForge/tapecircle-tapeout-accelerate @ 950afca
+源码包：TapeCircle-Accelerate-Source.zip
+SHA-256  8847c6fd1aeb4e18ebd88a7b1643d7d93a7eecd6879b7e41eeee86ccd71d593b
+
+更新欢迎页、聊天、社区、TapeOut 和移动端布局。
+YouTape 优先显示原封面，缺失或无法读取时尝试取视频首帧。
+沿用源码包内的账号、钱包和短视频接口。
+
+解压后将补丁与 TapeCircle 文件夹放在同一级，进入 TapeCircle 文件夹执行以下命令。
+需要 Git、Node.js 22+ 和 pnpm 11.25.0。每一步成功后再执行下一步。
+
+    git -c core.whitespace=cr-at-eol apply --check ../TapeCircle-V286-UI-YouTape.patch
+    git -c core.whitespace=cr-at-eol apply ../TapeCircle-V286-UI-YouTape.patch
+    cd frontend-ui
+    pnpm install --frozen-lockfile
+    node build.mjs
+    node verify.mjs
+    node update-public.mjs
+
+diff --git a/frontend-ui/build.mjs b/frontend-ui/build.mjs
+index 596bb0473e99cbd79b27734f465d48b2ce25b830..f6a30768f0ab3647885eca05ca419ed4da2dd99f 100644
+--- a/frontend-ui/build.mjs
++++ b/frontend-ui/build.mjs
+@@ -31,6 +31,7 @@ const inputFiles = [
+   'styles/refinement-shell.css','styles/refinement-workspaces.css','styles/refinement-account.css','styles/refinement-dialogs.css','styles/refinement-chat-settings.css','styles/refinement-visual.css',
+   'styles/theme-2026.css','styles/workspace-2026.css','styles/surfaces-2026.css','styles/welcome.css','styles/aurora-2026.css',
+   'styles/circle-feed-2026.css','styles/label-typography.css','styles/sidebar-deep-space.css',
++  'styles/orbit-v285.css','styles/chat-v285.css','styles/market-v285.css','styles/community-v285.css','styles/welcome-v285.css',
+   'legacy-shell.html','localize.mjs','locales/en.json','locales/legacy-en.html','package.json','pnpm-lock.yaml',
+   'pack-business.mjs','update-public.mjs','business-launch.json',
+ ];
+diff --git a/frontend-ui/components/welcome-orbit.jsx b/frontend-ui/components/welcome-orbit.jsx
+index f7dcc80f6ee5fbbcf6e0b1d8e5f1ff3720081357..403e027f74a26a651e49088fffc03be70902c017 100644
+--- a/frontend-ui/components/welcome-orbit.jsx
++++ b/frontend-ui/components/welcome-orbit.jsx
+@@ -71,7 +71,14 @@ function OrbitArt() {
+         <stop stopColor="#eaf9ff"/><stop offset=".57" stopColor="#c7ceff"/><stop offset="1" stopColor="#9c80f9"/>
+       </linearGradient>
+     </defs>
+-    <ellipse cx="320" cy="235" rx="278" ry="208" fill="url(#tc-orbit-glow)"/>
++    <g className="tc-orbit-rings" stroke="currentColor">
++      {Array.from({length: 32}, (_, i) => {
++        const t = i / 31;
++        return <ellipse key={i} cx="320" cy="235" rx={283-68*t} ry={94+99*t}
++          strokeWidth={i%8===0?1.35:.84} opacity={.65-.5*t}
++          transform={`rotate(${-28+52*t} ${center})`}/>;
++      })}
++    </g>
+     <g className="tc-orbit-stars" fill="currentColor">
+       {stars.map(([x,y,r])=><circle key={x} cx={x} cy={y} r={r}/>)}
+     </g>
+diff --git a/frontend-ui/components/welcome.jsx b/frontend-ui/components/welcome.jsx
+index c5ba19643493959fc2f2ae76bb07e37790c04dd9..0b5f6a4d79eafcf6c58aee6d3ee583c1a6baec79 100644
+--- a/frontend-ui/components/welcome.jsx
++++ b/frontend-ui/components/welcome.jsx
+@@ -6,7 +6,8 @@ const copy = {
+   zh: {
+     title: '从一次对话开始',
+     highlight: '连接朋友、社区与创造',
+-    description: '和朋友聊天、找到同路人，一起探索 TapeOut 和链上资产。',
++    description: <><span>和朋友聊天、找到同路人，</span><span>一起探索 TapeOut 和链上资产。</span></>,
++    shorts: '短视频',
+     browse: '浏览公开动态',
+     login: '登录',
+     skip: '跳到主要内容',
+@@ -28,6 +29,7 @@ const copy = {
+     title: 'Start with a conversation',
+     highlight: 'Find your people. Create together.',
+     description: 'Chat with friends, meet people who share your interests, and explore TapeOut and on-chain assets.',
++    shorts: 'Short videos',
+     browse: 'Explore the public feed',
+     login: 'Sign in',
+     skip: 'Skip to main content',
+@@ -136,6 +138,10 @@ export default function Welcome({english, theme, onTheme, onLanguage, onLogin})
+     <a className="tc-welcome-skip" href="#tc-welcome-main">{words.skip}</a>
+     <header className="tc-welcome-header">
+       <a className="tc-welcome-brand" href="/" aria-label="TapeCircle"><img src="/brand/tapecircle-mark.png" srcSet="/brand/tapecircle-mark-ui.webp" width="39" height="39" alt=""/><span>TapeCircle</span></a>
++      <nav className="tc-start-nav" aria-label={words.modes}>
++        {sections.map((section,index)=><a key={section.id} href={section.href}>{words.sections[index].title}</a>)}
++        <a href="/community?tab=shorts">{words.shorts}</a>
++      </nav>
+       <div className="tc-welcome-controls">
+         <button type="button" className="tc-welcome-utility" onClick={onTheme} aria-label={themeLabel} title={themeLabel}><Icon name={themeIcon}/></button>
+         <button type="button" className="tc-welcome-utility" onClick={onLanguage} aria-label={words.language}>{english?'中文':'EN'}</button>
+@@ -153,6 +159,7 @@ export default function Welcome({english, theme, onTheme, onLanguage, onLogin})
+         </div>
+         <nav aria-label={words.modes}>
+           {sections.map((section,index)=><a key={section.id} href={section.href}><Icon name={section.icon}/>{words.sections[index].title}<Icon name="arrow"/></a>)}
++          <a href="/community?tab=shorts"><Icon name="video"/>{words.shorts}<Icon name="arrow"/></a>
+         </nav>
+         <div className="tc-welcome-menu-settings">
+           <button type="button" className="tc-welcome-utility" onClick={onLanguage} aria-label={words.language}>{english?'中文':'EN'}</button>
+@@ -165,7 +172,10 @@ export default function Welcome({english, theme, onTheme, onLanguage, onLogin})
+         <div className="tc-hero-copy">
+           <h1 id="tc-welcome-title">{words.title}<span>{words.highlight}</span></h1>
+           <p>{words.description}</p>
+-          <a className="tc-welcome-primary" href="/community">{words.browse}<Icon name="arrow"/></a>
++          <div className="tc-start-actions">
++            <a className="tc-start-chat" href="/chat"><Icon name="chat"/>{words.sections[0].action}</a>
++            <a className="tc-welcome-primary" href="/community">{words.browse}<Icon name="arrow"/></a>
++          </div>
+         </div>
+         <WelcomeOrbit pause={words.pause} play={words.play}/>
+       </section>
+diff --git a/frontend-ui/globals.css b/frontend-ui/globals.css
+index ddd0824bee2371b03c0d1369f77c56d4462c8256..288a016c240946bf78646a644b22e9d060dfc11a 100644
+--- a/frontend-ui/globals.css
++++ b/frontend-ui/globals.css
+@@ -12,6 +12,11 @@
+ @import './styles/circle-feed-2026.css';
+ @import './styles/label-typography.css';
+ @import './styles/sidebar-deep-space.css';
++@import './styles/orbit-v285.css';
++@import './styles/chat-v285.css';
++@import './styles/market-v285.css';
++@import './styles/community-v285.css';
++@import './styles/welcome-v285.css';
+ @source '../public/*.js';
+ @source './legacy-shell.html';
+ @source './pages';
+diff --git a/frontend-ui/styles/chat-v285.css b/frontend-ui/styles/chat-v285.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..e0ed3b110a20a8968fb240a24fdb24e664a1a7ac
+--- /dev/null
++++ b/frontend-ui/styles/chat-v285.css
+@@ -0,0 +1,447 @@
++/* TapeCircle and TapeRelay use the same reading surface and writing controls.
++   Keep all chat colors local. Never restyle profile artwork or payment cards. */
++body.tc-ui-v8 :is(.group-rail, .chat-panel, #encrypted-chat-panel, .to-relay-modal) {
++  --tc-chat-sidebar: var(--ui-surface);
++  --tc-chat-bar: var(--ui-surface);
++  --tc-chat-canvas: var(--ui-canvas);
++  --tc-chat-ambient: none;
++  --tc-chat-bubble: var(--ui-raised);
++  --tc-chat-active: var(--ui-tint);
++  --tc-chat-border: var(--ui-line);
++  --tc-chat-active-border: transparent;
++  --tc-chat-hover: var(--ui-soft);
++  --tc-chat-heading: var(--ui-ink);
++  --tc-chat-copy: var(--ui-copy);
++  --tc-chat-accent: var(--ui-accent);
++  --tc-chat-focus: var(--ui-accent);
++  --tc-chat-send: var(--ui-primary);
++  --tc-chat-shadow: var(--ui-shadow);
++  --chat-lift: 0 1px 3px rgb(15 30 60 / .08);
++}
++
++body.tc-ui-v8 .app-shell > .group-rail {
++  background: var(--ui-surface);
++  border-inline-end: 1px solid var(--ui-line);
++}
++.tc-ui-v8 .group-rail .rail-top .search-field {
++  gap: 7px;
++  background: var(--ui-soft);
++  color: var(--ui-muted);
++  border: 1px solid transparent;
++  box-shadow: none;
++  border-radius: 12px;
++}
++.tc-ui-v8 .group-rail .rail-top .search-field:focus-within {
++  background: var(--ui-surface);
++  border-color: var(--ui-accent);
++}
++.tc-ui-v8 .group-rail #group-search { color: var(--ui-ink); text-overflow: ellipsis; }
++.tc-ui-v8 .group-rail #group-search::placeholder { color: var(--ui-muted); opacity: 1; }
++.tc-ui-v8 .group-rail #create-button {
++  color: var(--ui-accent);
++  background: var(--ui-tint);
++  box-shadow: none;
++  border: 0;
++  border-radius: 12px;
++}
++.tc-ui-v8 .group-rail #create-button:is(:hover, [aria-expanded=true]) {
++  color: white;
++  background: var(--ui-primary);
++}
++.tc-ui-v8 .group-rail .rail-chat-mode {
++  background: var(--ui-soft);
++  padding: 4px;
++  border: 0;
++  border-radius: 12px;
++}
++.tc-ui-v8 .group-rail .rail-chat-mode > button {
++  color: var(--ui-copy);
++  font-size: max(.8125rem,13px);
++  font-weight: 560;
++  border: 0;
++  border-radius: 9px;
++  padding-inline: 4px;
++  min-block-size: 36px;
++}
++.tc-ui-v8 .group-rail .rail-chat-mode > button[aria-pressed=true] {
++  color: var(--ui-accent);
++  background: var(--ui-surface);
++  box-shadow: 0 2px 6px rgb(12 32 67 / .11);
++  font-weight: 660;
++}
++.tc-ui-v8.dark-mode .group-rail .rail-chat-mode > button[aria-pressed=true] {
++  background: color-mix(in srgb, var(--ui-primary) 36%, var(--ui-raised));
++  color: var(--ui-ink);
++}
++.tc-ui-v8 .group-rail .rail-tabs {
++  justify-content: start;
++  gap: 22px;
++  border-color: var(--ui-line);
++  margin-top: 4px;
++}
++.tc-ui-v8 .group-rail .rail-tabs button { font-size: .9375rem; font-weight: 550; }
++.tc-ui-v8 .group-rail .rail-tabs button.selected { color: var(--ui-ink); font-weight: 700; }
++.tc-ui-v8 .group-rail .rail-tabs button.selected::after { height: 3px; border-radius: 4px; }
++.tc-ui-v8 .group-rail .group-filters button {
++  border: 0;
++  border-radius: 18px;
++  background: transparent;
++  color: var(--ui-muted);
++  font-weight: 550;
++  box-shadow: none;
++}
++.tc-ui-v8 .group-rail .group-filters button.selected {
++  background: var(--ui-tint);
++  color: var(--ui-accent);
++  font-weight: 660;
++}
++.tc-ui-v8 .group-rail .list-heading { color: var(--ui-muted); padding-inline: 8px; }
++.tc-ui-v8 .group-rail .list-heading > span { color: var(--ui-copy); background: var(--ui-soft); }
++.tc-ui-v8 .group-rail #group-list .group-item {
++  padding: 10px;
++  gap: 11px;
++  border: 0;
++  border-radius: 13px;
++  box-shadow: none;
++  transform: none;
++}
++.tc-ui-v8 .group-rail #group-list .group-item:is(.selected,.active) {
++  background: var(--ui-tint);
++  color: var(--ui-ink);
++}
++.tc-ui-v8 .group-rail #group-list .group-item:is(.active,.selected)::before { content: none; }
++.tc-ui-v8 .group-rail #group-list .group-item .group-name {
++  font-weight: 650;
++  font-size: max(.9375rem,15px);
++  color: var(--ui-ink);
++}
++.tc-ui-v8 .group-rail #group-list .group-item .group-preview {
++  color: var(--ui-muted);
++  font-size: max(.8125rem,13px);
++  line-height: 1.5;
++}
++.tc-ui-v8 .group-rail .group-item .group-time {
++  color: var(--ui-muted);
++  font-variant-numeric: tabular-nums;
++}
++.tc-ui-v8 .group-rail #group-list .group-item:is(.selected,.active) .group-preview { color: var(--ui-copy); }
++.tc-ui-v8 .group-rail .group-item:is(.selected,.active) .group-time { color: var(--ui-accent); }
++
++body.tc-ui-v8 .app-shell > .chat-panel,
++body.tc-ui-v8.encrypted-chat-mode .app-shell > #encrypted-chat-panel:not([hidden]) { background: var(--ui-canvas); }
++body.tc-ui-v8 .app-shell > .chat-panel::before,
++body.tc-ui-v8 .app-shell > .chat-panel::after { content: none; }
++body.tc-ui-v8 .chat-panel > .chat-header,
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-header {
++  background: var(--ui-surface);
++  box-shadow: none;
++  border-bottom: 1px solid var(--ui-line);
++}
++.tc-ui-v8 .chat-heading #chat-title { font-size: 1.125rem; font-weight: 700; color: var(--ui-ink); letter-spacing: -.018em; }
++.tc-ui-v8 .chat-heading #chat-subtitle { font-size: .8125rem; font-weight: 450; color: var(--ui-muted); }
++.tc-ui-v8 .chat-panel .header-actions .icon-button { color: var(--ui-copy); border: 0; box-shadow: none; }
++.tc-ui-v8 .chat-panel .notice-bar { border: 0; background: var(--ui-surface); box-shadow: var(--chat-lift); }
++.tc-ui-v8 .chat-panel .messages [data-chat-history] {
++  font-size: max(.8125rem,13px);
++  color: var(--ui-accent);
++  background: transparent;
++  border: 0;
++  box-shadow: none;
++  min-height: 36px;
++}
++.tc-ui-v8 .chat-panel .messages [data-chat-history]:hover { text-decoration: underline; text-underline-offset: 3px; }
++.tc-ui-v8 .chat-panel .message .message-meta { gap: 8px; }
++.tc-ui-v8 .chat-panel .message .message-meta > strong { font-size: .8125rem; font-weight: 650; }
++.tc-ui-v8 .chat-panel .message .message-meta > :is(time, .tabular-nums) { color: var(--ui-muted); font-size: .6875rem; }
++.tc-ui-v8 .chat-panel .messages .message .bubble.chat-text-bubble:not(.chat-emoji-bubble,.chat-nft-bubble,.tc-deweb-ready,:has(> .chat-link-preview)),
++.tc-ui-v8 .chat-panel .messages .message:is(.self,.own) .bubble.chat-text-bubble:not(.chat-emoji-bubble,.chat-nft-bubble,.tc-deweb-ready,:has(> .chat-link-preview)) {
++  font-size: max(.9375rem,15px);
++  line-height: 1.57;
++  font-weight: 450;
++  letter-spacing: 0;
++  padding: 10px 15px;
++  border: 0;
++  border-radius: 5px 16px 16px;
++  background: var(--tc-chat-bubble);
++  color: var(--ui-ink);
++  box-shadow: var(--chat-lift);
++}
++.tc-ui-v8 .chat-panel .messages .message:is(.self,.own) .bubble.chat-text-bubble:not(.chat-emoji-bubble,.chat-nft-bubble,.tc-deweb-ready,:has(> .chat-link-preview)) {
++  border-radius: 16px 5px 16px 16px;
++  background: var(--ui-primary);
++  color: white;
++}
++.tc-ui-v8 .chat-panel .message:is(.self,.own) .chat-text-bubble:not(.tc-deweb-ready) > a { color: inherit; }
++.tc-ui-v8 .chat-panel .messages .message > .message-avatar,
++.tc-ui-v8 .group-rail .group-avatar,
++.tc-ui-v8 .chat-panel #chat-avatar,
++.tc-ui-v8 .to-relay-avatar {
++  box-shadow: none;
++  border: 0;
++  border-radius: 13px;
++}
++.tc-ui-v8 .chat-panel .messages .message > .message-avatar:empty,
++.tc-ui-v8 .chat-panel .messages .message > .message-avatar:not(:has(*)),
++.tc-ui-v8 .group-rail [data-group] .group-avatar:not(:has(*)),
++.tc-ui-v8 .chat-panel #chat-avatar:not(:has(*)),
++.tc-ui-v8 .to-relay-avatar:not(:has(*)) {
++  color: var(--ui-accent);
++  background: color-mix(in srgb, var(--ui-primary) 13%, var(--ui-raised));
++  font-weight: 660;
++}
++.tc-ui-v8 .chat-panel .messages .message:is(.self,.own) > .message-avatar:not(:has(*)),
++.tc-ui-v8 .to-relay-message.is-outgoing > .to-relay-avatar:not(:has(*)) {
++  background: color-mix(in srgb, #6557cf 18%, var(--ui-raised));
++  color: var(--ui-ink);
++}
++.tc-ui-v8 .chat-panel > .composer,
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-compose {
++  border: 1px solid var(--ui-line);
++  background: var(--ui-surface);
++  border-radius: 17px;
++  box-shadow: var(--ui-shadow);
++}
++.tc-ui-v8 .chat-panel > .composer:focus-within,
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-compose:focus-within {
++  border-color: color-mix(in srgb, var(--ui-accent) 50%, var(--ui-line));
++  box-shadow: var(--ui-shadow);
++}
++.tc-ui-v8 .chat-panel .composer #message-input::placeholder,
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-compose .input::placeholder { color: var(--ui-muted); }
++.tc-ui-v8 .chat-panel .composer .voice-input:not(.recording),
++.tc-ui-v8 #encrypted-chat-panel .to-relay-compose .to-relay-media-toggle {
++  border: 0;
++  background: var(--ui-soft);
++  color: var(--ui-accent);
++  border-radius: 12px;
++}
++.tc-ui-v8 .chat-panel .composer #send-button,
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-compose .primary,
++.tc-ui-v8 #encrypted-chat-rail .to-relay-friends-toggle {
++  background: var(--ui-primary);
++  color: white;
++  border: 0;
++  border-radius: 12px;
++  box-shadow: none;
++}
++@media (hover:hover) {
++  .tc-ui-v8 .group-rail #group-list .group-item:not(.selected,.active):hover,
++  .tc-ui-v8 .group-rail .group-filters button:not(.selected):hover,
++  .tc-ui-v8 .chat-panel :is(.header-actions,.composer-tools) .icon-button:not(:disabled):hover {
++    background: var(--ui-soft);
++    color: var(--ui-accent);
++    transform: none;
++  }
++  .tc-ui-v8 .chat-panel .composer #send-button:enabled:hover,
++  body.tc-ui-v8 #encrypted-chat-panel .to-relay-compose .primary:enabled:hover {
++    background: color-mix(in srgb, var(--ui-primary) 89%, #0c1e4e);
++  }
++}
++
++/* Keep the room name, receipts and search together, above the scrolling log. */
++.tc-ui-v8 #encrypted-chat-rail > .to-relay-address {
++  border-color: var(--ui-line);
++  padding-block: 14px;
++  gap: 9px;
++}
++.tc-ui-v8 #encrypted-chat-rail .to-relay-address-controls .input {
++  border: 0;
++  border-radius: 10px;
++  box-shadow: none;
++  color: var(--ui-copy);
++  background: var(--ui-soft);
++}
++.tc-ui-v8 #encrypted-chat-rail .to-relay-address-controls .secondary {
++  background: var(--ui-surface);
++  border-color: var(--ui-line);
++  color: var(--ui-accent);
++  font-weight: 600;
++  border-radius: 10px;
++  box-shadow: none;
++}
++.tc-ui-v8 #encrypted-chat-rail .to-relay-contacts > h3 { font-size: .9375rem; font-weight: 680; margin-bottom: 12px; }
++.tc-ui-v8 #encrypted-chat-rail .to-relay-contact { border-radius: 12px; padding: 10px; gap: 10px; }
++body.tc-ui-v8 #encrypted-chat-rail .to-relay-contact[aria-current=true] {
++  background: var(--ui-tint);
++  box-shadow: none;
++  color: var(--ui-ink);
++}
++.tc-ui-v8 #encrypted-chat-rail .to-relay-contact strong { font-size: .9375rem; }
++.tc-ui-v8 #encrypted-chat-rail .to-relay-contact small { color: var(--ui-muted); }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-connection[data-relay-connection=connected] {
++  color: #097555;
++  font-weight: 550;
++}
++.tc-ui-v8.dark-mode #encrypted-chat-panel .to-relay-connection[data-relay-connection=connected] { color: #70e2c0; }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-connection::before {
++  content: '';
++  display: inline-block;
++  width: 7px;
++  height: 7px;
++  background: currentColor;
++  border-radius: 50%;
++  margin-inline-end: 7px;
++  vertical-align: .1em;
++}
++.tc-ui-v8 #encrypted-chat-panel .to-relay-peer {
++  grid-template-columns: minmax(0,1fr) auto;
++  align-items: center;
++  gap: 3px 12px;
++  padding-block-end: 9px;
++  border-bottom: 1px solid var(--ui-line);
++}
++.tc-ui-v8 #encrypted-chat-panel .to-relay-peer h3 {
++  color: var(--ui-ink);
++  font-size: 1.0625rem;
++  grid-column: 1;
++  font-weight: 680;
++}
++.tc-ui-v8 #encrypted-chat-panel .to-relay-peer code { grid-column: 1; color: var(--ui-muted); }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-find-tools { grid-area: 1/2/3; gap: 14px; }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-find-tools button {
++  background: var(--ui-surface);
++  color: var(--ui-accent);
++  padding-inline: 12px;
++  border-radius: 10px;
++  font-weight: 600;
++}
++.tc-ui-v8 #encrypted-chat-panel .to-relay-find-tools button:hover { background: var(--ui-tint); }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-find {
++  grid-column: 1/-1;
++  border-radius: 12px;
++  background: var(--ui-raised);
++}
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-find:focus-within { border-color: var(--ui-accent); }
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-find input:focus-visible {
++  outline: none;
++  box-shadow: none;
++  background: transparent;
++}
++.tc-ui-v8 #encrypted-chat-panel .to-relay-peer > .to-relay-read-option { grid-column: 1 / -1; }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-read-option { color: var(--ui-copy); }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-read-option input { accent-color: var(--ui-primary); }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-messages { gap: 15px; padding-block: 4px; }
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-message {
++  border: 0;
++  border-radius: 5px 16px 16px;
++  background: var(--ui-raised);
++  padding: 10px 14px 7px;
++  color: var(--ui-ink);
++}
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-message:not(.is-find-hit) { box-shadow: var(--chat-lift); }
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-message.is-outgoing {
++  background: var(--ui-tint);
++  border-radius: 16px 5px 16px 16px;
++}
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-message.is-outgoing .to-relay-message-meta { color: var(--ui-copy); }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-avatar { border-radius: 10px; }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-group-sender { font-size: .8125rem; color: var(--ui-accent); }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-message > p { font-size: .9375rem; line-height: 1.56; }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-message-meta { color: var(--ui-muted); font-variant-numeric: tabular-nums; }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-message-action { color: var(--ui-copy); }
++.tc-ui-v8 #encrypted-chat-panel .to-relay-compose .to-relay-compose-row { align-items: center; }
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-compose .input {
++  border: 0;
++  background: transparent;
++  height: 48px;
++  padding: 12px 4px;
++  line-height: 24px;
++  font-size: 1rem;
++  box-shadow: none;
++}
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-compose .input:focus-visible {
++  outline: none;
++}
++body.tc-ui-v8 #encrypted-chat-panel .to-relay-compose:has(.input:focus-visible) {
++  border-color: var(--ui-accent);
++}
++@media (max-width: 940px) {
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-peer { gap: 5px; grid-template-columns: minmax(0,1fr); }
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-find-tools { grid-area: auto; gap: 6px; flex-wrap: wrap; }
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-find-tools button { padding-inline: 8px; }
++}
++@media (max-width: 767px) {
++  .tc-ui-v8 .group-rail .rail-chat-mode > button { min-block-size: 44px; }
++  .tc-ui-v8 .group-rail .rail-mobile-heading strong { letter-spacing: -.025em; }
++  .tc-ui-v8 .group-rail .rail-mobile-heading .tc-mobile-brand { background: transparent; }
++  .tc-ui-v8 .chat-heading #chat-title { font-size: max(16px,1rem); }
++  .tc-ui-v8 .chat-heading #chat-subtitle { font-size: max(12px,.75rem); }
++  .tc-ui-v8 .chat-panel .messages .message > .message-avatar { width: 36px; height: 36px; border-radius: 11px; }
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-chat { padding: 6px 10px 10px; }
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-peer { grid-template-columns: auto minmax(0,1fr); gap: 3px 8px; }
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-peer h3 { grid-column: 2; font-size: 1rem; }
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-peer code,
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-find-tools { grid-column: 1/-1; }
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-peer .to-relay-back {
++    background: none;
++    padding-inline: 3px;
++    color: var(--ui-accent);
++    box-shadow: none;
++    font-weight: 550;
++    border: 0;
++    margin: 0;
++    gap: 5px;
++    font-size: max(.8125rem,13px);
++  }
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-back::before {
++    content: '';
++    width: 8px;
++    height: 8px;
++    border: solid currentColor;
++    border-width: 0 0 1.5px 1.5px;
++    transform: rotate(45deg);
++  }
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-messages { gap: 12px; }
++}
++/* Keep the language and theme controls on one line, even on small phones. */
++@media (max-width: 767px) {
++  body.tc-ui-v8 .app-shell > .group-rail {
++    border: 0;
++    padding-top: max(10px, env(safe-area-inset-top,0px));
++  }
++  .tc-ui-v8 .group-rail .rail-mobile-heading {
++    min-height: 48px;
++    height: auto;
++    justify-content: flex-start;
++    padding: 0;
++    margin: 0 0 10px;
++    gap: 4px;
++  }
++  .tc-ui-v8 .group-rail .rail-mobile-heading .tc-mobile-theme-control {
++    display: flex;
++    align-items: center;
++    gap: 4px;
++    flex: none;
++  }
++  .tc-ui-v8 .group-rail .rail-mobile-heading .tc-mobile-theme-control button {
++    min-width: 40px;
++    min-height: 44px;
++    padding: 0 6px;
++    border: 0;
++    box-shadow: none;
++    background: transparent;
++    color: var(--ui-copy);
++  }
++  .tc-ui-v8 .group-rail .rail-top { margin: 0 0 6px; }
++  .tc-ui-v8 .group-rail .rail-tabs button.selected::after {
++    display: block;
++    width: 34px;
++    margin-inline: auto;
++    inset-inline: 0;
++  }
++}
++@media (max-width: 359px) {
++  .tc-ui-v8 .group-rail .rail-mobile-heading > strong { font-size: 17px; gap: 6px; }
++  .tc-ui-v8 .group-rail .rail-mobile-heading { gap: 2px; }
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-message-meta { gap: 3px; }
++  .tc-ui-v8 #encrypted-chat-panel .to-relay-message-meta time { font-size: 11px; }
++}
++@media (min-width: 768px) {
++  html:lang(en) .tc-ui-v8 .group-rail .rail-chat-mode > button {
++    white-space: normal;
++    line-height: 1.18;
++    font-size: 12px;
++  }
++  .tc-ui-v8 .group-rail #group-search::placeholder { font-size: 13px; }
++  .tc-ui-v8 .group-rail .rail-top .search-field { padding-inline: 8px; gap: 5px; }
++}
+diff --git a/frontend-ui/styles/community-v285.css b/frontend-ui/styles/community-v285.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..7c5b0a028d7c21cc84ea3b9ca0a1da96dc027d12
+--- /dev/null
++++ b/frontend-ui/styles/community-v285.css
+@@ -0,0 +1,318 @@
++/* Community. Keep the stream, public reading view and composer on one paper surface. */
++body.tc-ui-v8 #workspace-view .feed-home {
++  --circle-ink:var(--ui-ink);
++  --circle-accent:var(--ui-accent);
++  --circle-minor:var(--ui-copy);
++  --circle-glass:var(--ui-surface);
++  --circle-tray:var(--ui-soft);
++  --circle-selected:var(--ui-raised);
++  --circle-edge:var(--ui-line);
++  --circle-field:var(--ui-soft);
++  --circle-placeholder:var(--ui-muted);
++  --circle-line:var(--ui-line);
++  --circle-capsule:var(--ui-tint);
++  --circle-shadow:var(--ui-shadow);
++}
++
++#workspace-view .community-page :is(.feed-timeline,.circle-my-community,.community-card,.activity-card,.hub-overview),
++#workspace-view .short-page .short-saved {
++  color:var(--ui-ink);
++  background:var(--ui-surface);
++  border:1px solid var(--ui-line);
++  border-radius:18px;
++  box-shadow:var(--ui-shadow);
++}
++#workspace-view .feed-home .circle-feed-header {
++  background:var(--ui-surface);
++  border-bottom:1px solid var(--ui-line);
++  box-shadow:none;
++  -webkit-backdrop-filter:none;
++  backdrop-filter:none;
++}
++#workspace-view .feed-home .circle-brand h1 { background:none; -webkit-text-fill-color:currentColor; }
++#workspace-view .feed-home .circle-wordmark {
++  background:none;
++  border:0;
++  padding-inline:4px;
++  box-shadow:none;
++  font-size:12px;
++  font-weight:600;
++  letter-spacing:.02em;
++}
++#workspace-view .feed-home .circle-pulse { background:currentColor; flex-basis:6px; block-size:6px; }
++#workspace-view .feed-home .circle-pulse::before { content:none; }
++#workspace-view .community-page .community-topbar .community-tabs {
++  background:var(--ui-soft);
++  border:0;
++  padding:3px;
++  border-radius:12px;
++  gap:2px;
++}
++#workspace-view .community-page .community-topbar .community-tabs button {
++  border:0;
++  color:var(--ui-copy);
++  border-radius:9px;
++  min-width:0;
++  box-shadow:none;
++  background:transparent;
++}
++#workspace-view .community-page .community-topbar .community-tabs button[aria-current="page"] {
++  color:var(--ui-accent);
++  background:var(--ui-raised);
++  box-shadow:0 1px 3px rgb(17 29 51 / .12);
++  font-weight:680;
++}
++#workspace-view .community-page .community-tabs button::after { content:none; }
++#workspace-view .community-page .circle-topbar .community-utilities button {
++  border-color:transparent;
++  background:none;
++  color:var(--ui-copy);
++}
++#workspace-view .community-page .circle-topbar .circle-icon stop { stop-color:currentColor; }
++#workspace-view .feed-home .circle-filters { padding-block-end:0; gap:10px; }
++#workspace-view .feed-home .circle-filters button {
++  border-radius:0;
++  color:var(--ui-muted);
++  background:transparent;
++  box-shadow:none;
++}
++#workspace-view .feed-home .circle-filters button[aria-pressed=true] {
++  color:var(--ui-accent);
++  box-shadow:inset 0 -2px currentColor;
++  font-weight:700;
++}
++#workspace-view .feed-home .circle-filters .has-updates { color:var(--ui-accent); }
++#workspace-view .feed-home .circle-composer {
++  background:transparent;
++  border:0;
++  border-bottom:1px solid var(--ui-line);
++  border-radius:0;
++  box-shadow:none;
++  padding:17px 0 10px;
++}
++#workspace-view .feed-home .circle-composer:focus-within { border-color:var(--ui-accent); box-shadow:none; }
++#workspace-view .feed-home .circle-composer #community-post-text {
++  background:none;
++  border:none;
++  box-shadow:none;
++  color:var(--ui-ink);
++  font-size:16px;
++  line-height:1.55;
++}
++#workspace-view .feed-home .circle-audience select {
++  background:var(--ui-soft);
++  color:var(--ui-copy);
++  border-color:transparent;
++  border-radius:9px;
++}
++#workspace-view .community-page :is(.post-composer-bottom .primary,.quick-comment-send,.community-heading-line .primary,.discovery-search .primary) {
++  background:var(--ui-primary);
++  border-color:transparent;
++  color:white;
++  box-shadow:none;
++  border-radius:11px;
++}
++#workspace-view .community-page .feed-timeline .moment-card,
++#workspace-view .circle-guest-content .guest-posts article {
++  box-shadow:none;
++  border-color:var(--ui-line);
++  color:var(--ui-ink);
++  background:transparent;
++}
++#workspace-view .feed-home .moment-author strong,
++#workspace-view .circle-guest-content .guest-posts article strong { color:var(--ui-ink); font-size:15px; font-weight:670; }
++#workspace-view .community-page :is(.moment-author,.guest-posts) time {
++  color:var(--ui-muted);
++  font-size:12px;
++  font-variant-numeric:tabular-nums;
++}
++#workspace-view .community-page :is(.moment-text,.guest-posts article > p) {
++  color:var(--ui-copy);
++  font-size:15px;
++  line-height:1.65;
++}
++#workspace-view .feed-home #feed-list .moment-action {
++  --circle-action-ink:var(--ui-muted);
++  font-size:13px;
++  font-weight:550;
++}
++#workspace-view .feed-home #feed-list .moment-action > :is(small,span) { font-size:inherit; font-weight:inherit; }
++#workspace-view .feed-home #feed-list .moment-action[aria-pressed=true] { --circle-action-ink:#b82756; }
++.dark-mode #workspace-view .feed-home #feed-list .moment-action[aria-pressed=true] { --circle-action-ink:#ffa3bd; }
++#workspace-view .feed-home #feed-list .moment-action.reposted { --circle-action-ink:var(--ui-accent); }
++#workspace-view .feed-home #feed-list .moment-action .circle-icon stop { stop-color:currentColor; }
++#workspace-view .feed-home .quick-comment-form {
++  background:var(--ui-soft);
++  color:var(--ui-ink);
++  box-shadow:none;
++  border-color:var(--ui-line);
++}
++#workspace-view .feed-home .quick-comment-form:focus-within { border-color:var(--ui-accent); }
++#workspace-view .feed-home .circle-my-community .circle-community-link {
++  border:0;
++  background:none;
++  font-weight:550;
++  border-radius:10px;
++}
++#workspace-view .feed-home .circle-my-community .circle-community-find,
++#workspace-view .circle-guest-content .guest-posts [data-guest-action=post] {
++  border:0;
++  background:var(--ui-soft);
++  color:var(--ui-accent);
++  box-shadow:none;
++  font-weight:600;
++}
++#workspace-view .community-page .community-page-heading {
++  display:block;
++  padding:0;
++  color:var(--ui-ink);
++  background:transparent;
++  border:0;
++  box-shadow:none;
++  overflow:visible;
++}
++#workspace-view .community-page-heading .community-heading-line {
++  width:100%;
++  padding:0 0 16px;
++  min-block-size:0;
++  gap:10px;
++  flex-wrap:wrap;
++}
++#workspace-view .community-page-heading h1,
++#workspace-view .short-heading h1 {
++  color:var(--ui-ink);
++  font-size:clamp(23px,2.2vw,30px);
++  font-weight:710;
++  letter-spacing:-.025em;
++}
++#workspace-view .community-page-heading .community-topbar {
++  width:100%;
++  padding:0;
++  justify-content:space-between;
++  border:0;
++  background:none;
++}
++#workspace-view .community-page-heading .community-tabs { flex:0 1 auto; }
++#workspace-view .community-page-heading .community-tabs button { padding-inline:14px; justify-content:center; }
++#workspace-view .community-page .discovery-search {
++  background:var(--ui-surface);
++  border:1px solid var(--ui-line);
++  border-radius:14px;
++  box-shadow:none;
++}
++#workspace-view .community-page .discovery-search:focus-within { border-color:var(--ui-accent); }
++#workspace-view .community-page .discovery-search input { min-width:0; background:none; border:0; box-shadow:none; }
++#workspace-view .community-page .community-filter button.selected {
++  background:var(--ui-tint);
++  border-color:transparent;
++  color:var(--ui-accent);
++}
++#workspace-view .community-page :is(.activity-card-content,.community-card) { gap:14px; padding:20px; }
++#workspace-view .community-page :is(.community-card-title,.activity-title) { color:var(--ui-ink); font-size:18px; font-weight:675; }
++#workspace-view .community-page :is(.community-card-facts,.activity-card-meta,.activity-community) {
++  color:var(--ui-muted);
++  font-size:13px;
++  border:0;
++}
++#workspace-view .community-page .activity-card-meta { margin:0; padding:0; }
++#workspace-view .community-page .activity-card-content > p { margin:0; color:var(--ui-copy); }
++#workspace-view .community-page .community-card-bottom {
++  border-top:1px solid var(--ui-line);
++  padding-top:14px;
++  gap:10px;
++}
++#workspace-view .community-page :is(.community-card-bottom,.activity-card-content) > button.secondary {
++  background:var(--ui-tint);
++  color:var(--ui-accent);
++  border-color:transparent;
++  border-radius:10px;
++  box-shadow:none;
++}
++#workspace-view .activity-card .activity-card-visual {
++  padding:18px 20px 0;
++  min-height:0;
++  height:auto;
++  background:none;
++  border:0;
++  color:var(--ui-accent);
++}
++#workspace-view .activity-card .activity-card-visual > span {
++  background:var(--ui-tint);
++  border:0;
++  border-radius:10px;
++  width:38px;
++  height:38px;
++}
++#workspace-view .activity-card .activity-card-visual small { font-size:14px; font-weight:650; color:var(--ui-accent); }
++#workspace-view .activity-card .activity-card-visual b {
++  position:static;
++  margin-left:auto;
++  background:var(--ui-soft);
++  border:0;
++  color:var(--ui-copy);
++  font-size:12px;
++  border-radius:7px;
++  padding:5px 9px;
++}
++#workspace-view .short-page .short-saved {
++  padding:clamp(12px,2vw,24px);
++  min-width:0;
++}
++#workspace-view .short-saved h2 { font-size:21px; letter-spacing:-.02em; font-weight:700; }
++#workspace-view .short-saved :is(p,small,[data-sv-remove]) { color:var(--ui-muted); }
++#workspace-view .short-saved li { padding-block:12px; border-color:var(--ui-line); }
++#workspace-view .short-saved li:last-child { border:0; padding-bottom:0; }
++#workspace-view .short-saved .short-saved-open { gap:14px; grid-template-columns:min(43%,158px) minmax(0,1fr); }
++#workspace-view .short-saved-open strong { color:var(--ui-ink); font-size:15px; line-height:1.5; font-weight:650; }
++#workspace-view .short-saved-cover svg {
++  width:30px;
++  height:30px;
++  padding:6px;
++  filter:none;
++  background:rgb(9 14 29 / .58);
++  border-radius:50%;
++}
++
++@media (hover:hover) {
++  #workspace-view .community-page :is(.circle-topbar .community-utilities button,.circle-my-community .circle-community-link,.guest-posts [data-guest-action=post]):hover,
++  #workspace-view .short-saved button:hover { background:var(--ui-tint); }
++  #workspace-view .community-page :is(.activity-title,.community-card-title,.moment-author strong):hover,
++  #workspace-view .feed-home #feed-list .moment-action:hover { color:var(--ui-accent); }
++}
++
++@media (max-width:767px) {
++  #workspace-view .feed-home .feed-timeline { border:0; border-radius:0; box-shadow:none; }
++  #workspace-view .community-page .community-topbar .community-tabs button { padding-inline:5px; }
++  #workspace-view .community-page-heading .community-topbar { gap:8px; }
++  #workspace-view .community-page-heading .community-tabs { flex:1 1 auto; min-width:0; }
++  #workspace-view .community-page-heading .community-tabs button { flex:1 1 auto; }
++  #workspace-view .community-page :is(.activity-card-content,.community-card) { padding:16px; }
++  #workspace-view .feed-home #feed-list .moment-action { gap:4px; font-size:12px; }
++}
++@media (max-width:520px) {
++  #workspace-view .community-page:not(.hub-page) .community-page-heading {
++    display:grid;
++    grid-template-columns:minmax(0,1fr) auto;
++    align-items:center;
++    gap:12px 6px;
++    margin-bottom:16px;
++  }
++  #workspace-view .community-page:not(.hub-page) .community-heading-line { padding:0; }
++  #workspace-view .community-page:not(.hub-page) .community-heading-line .primary { padding-inline:10px; }
++  #workspace-view .community-page:not(.hub-page) .community-page-heading .community-topbar { display:contents; }
++  #workspace-view .community-page:not(.hub-page) .community-page-heading .community-page-tools { grid-column:2; grid-row:1; }
++  #workspace-view .community-page:not(.hub-page) .community-page-heading .community-tabs { grid-column:1/-1; }
++  #workspace-view .community-page .discovery-search { margin-top:0; }
++  #workspace-view .community-page-heading .community-topbar { flex-wrap:wrap; }
++  #workspace-view .community-page-heading .community-tabs { width:100%; flex-basis:100%; }
++  #workspace-view .community-page-heading .community-page-tools { margin-inline-start:auto; }
++  #workspace-view .short-saved .short-saved-open { gap:9px; }
++}
++@media (max-width:400px) {
++  #workspace-view .community-page-heading .community-tabs button { padding-inline:3px; font-size:12px; }
++  html[lang^=en] #workspace-view .community-page .community-topbar .community-tabs button :is(.icon,.circle-icon),
++  #workspace-view .community-page-heading .community-tabs button :is(.icon,.circle-icon) { display:none; }
++}
++@media (max-width:360px) {
++  #workspace-view .community-page .community-tabs button :is(.icon,.circle-icon) { display:none; }
++}
+diff --git a/frontend-ui/styles/market-v285.css b/frontend-ui/styles/market-v285.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..c1f66c2cee5133ad7b2db142cb3cd61214a03c57
+--- /dev/null
++++ b/frontend-ui/styles/market-v285.css
+@@ -0,0 +1,285 @@
++/* TapeOut. A single instrument strip keeps the gallery high in the viewport. */
++body.tc-ui-v8 #workspace-view:has(.to-workspace .to-hub-nav) {
++  background: var(--ui-canvas);
++  padding-block-start: 30px;
++  padding-inline: clamp(20px, 3vw, 52px);
++}
++.tc-ui-v8 #workspace-view .to-workspace {
++  width: min(100%, 1296px);
++  padding: 0 0 52px;
++  color: var(--ui-ink);
++  --tc-polish-form-line: var(--ui-line);
++  --tc-polish-brand: var(--ui-accent);
++  --tc-polish-form: var(--ui-surface);
++  --tc-polish-well: var(--ui-soft);
++  --tc-polish-selected: var(--ui-raised);
++}
++.tc-ui-v8 #workspace-view .to-workspace .to-workspace-heading {
++  margin: 0;
++  padding: 0;
++  border: 0;
++}
++.tc-ui-v8 #workspace-view .to-workspace .to-workspace-heading h1 {
++  color: var(--ui-ink);
++  font-size: 1.875rem;
++  font-weight: 700;
++  letter-spacing: -.032em;
++}
++.tc-ui-v8 .to-workspace .to-workspace-heading .secondary {
++  border: 1px solid var(--ui-line);
++  border-radius: 10px;
++  background: var(--ui-surface);
++  color: var(--ui-copy);
++  box-shadow: none;
++}
++.tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) {
++  grid-template-columns: repeat(11, minmax(0, 1fr));
++  padding: 6px;
++  gap: 3px;
++  margin: 18px 0 26px;
++  border-radius: 16px;
++  border: 1px solid var(--ui-line);
++  background: var(--ui-surface);
++}
++.tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button {
++  justify-content: center;
++  align-items: center;
++  flex-direction: column;
++  gap: 5px;
++  min-block-size: 68px;
++  min-inline-size: 0;
++  padding: 8px 3px;
++  border: 0;
++  border-radius: 11px;
++  font-size: .78125rem;
++  line-height: 1.35;
++  letter-spacing: 0;
++  font-weight: 560;
++  text-align: center;
++  color: var(--ui-copy);
++  background: transparent;
++  box-shadow: none;
++}
++.tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button > span { overflow-wrap: anywhere; }
++.tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button > svg.to-hub-mark {
++  inline-size: 27px;
++  block-size: 27px;
++  padding: 0;
++  border: 0;
++  border-radius: 0;
++  background: transparent;
++  color: var(--ui-accent);
++  box-shadow: none;
++  transform: none;
++}
++.tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) .to-hub-mark path[stroke] { stroke: currentColor; stroke-width: 1.85px; }
++.tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) .to-hub-mark path[fill] { fill: currentColor; opacity: .11; }
++.tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button[aria-pressed="true"] {
++  background: var(--ui-primary);
++  color: #fff;
++  font-weight: 660;
++}
++.tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button[aria-pressed="true"] > svg { color: inherit; }
++.tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button[aria-pressed="true"]::after { content: none; }
++
++@media (min-width:701px) and (max-width:1250px) {
++  .tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) { grid-template-columns: repeat(6,minmax(0,1fr)); }
++  .tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button { min-block-size: 48px; flex-direction: row; gap: 6px; }
++  .tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button > svg.to-hub-mark { inline-size: 23px; block-size: 23px; }
++}
++@media (min-width:701px) and (max-width:980px) {
++  .tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) { grid-template-columns: repeat(4,minmax(0,1fr)); }
++}
++@media (max-width:700px) {
++  body.tc-ui-v8 #workspace-view:has(.to-workspace .to-hub-nav) { padding: 15px 14px var(--tc-mobile-dock-clearance, 96px); }
++  .tc-ui-v8 #workspace-view .to-workspace .to-workspace-heading h1 { font-size: 1.4375rem; }
++  .tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) { grid-template-columns: repeat(3,minmax(0,1fr)); padding: 4px; margin-block: 12px 18px; }
++  .tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button { font-size: .75rem; min-block-size: 58px; gap: 3px; padding: 6px 2px; }
++  .tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button > svg.to-hub-mark { inline-size: 25px; block-size: 25px; }
++}
++
++/* Unbox the artwork. Network information stays next to the market title. */
++.tc-ui-v8 #workspace-view .to-workspace :is(.to-tapeout-market, .to-test1-lookup) {
++  background: transparent;
++  box-shadow: none;
++  border: 0;
++  padding: 0;
++  border-radius: 0;
++  backdrop-filter: none;
++  --to-market-inset: 0px;
++}
++.tc-ui-v8 .to-tapeout-market .em-heading { padding: 0; gap: 8px; align-items: center; }
++.tc-ui-v8 .to-tapeout-market .em-heading > div:first-child,
++.tc-ui-v8 .to-test1-lookup .to-section-heading {
++  display: flex;
++  flex-direction: row;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 5px 12px;
++  min-inline-size: 0;
++}
++.tc-ui-v8 .to-tapeout-market .em-heading h2,
++.tc-ui-v8 .to-test1-lookup #to-test1-title { order: -1; color: var(--ui-ink); font-size: 1.375rem; letter-spacing: -.02em; line-height: 1.35; margin: 0; }
++.tc-ui-v8 .to-test1-lookup .to-section-heading { justify-content: flex-start; margin-block-end: 18px; }
++.tc-ui-v8 .to-workspace :is(.em-heading, .to-test1-lookup) .tc-mark {
++  padding: 0;
++  border: 0;
++  color: var(--ui-muted);
++  background: transparent;
++  font-size: .75rem;
++  font-weight: 520;
++  letter-spacing: 0;
++}
++.tc-ui-v8 .to-tapeout-market .em-heading [data-em="refresh"] { border: 0; border-radius: 10px; background: transparent; box-shadow: none; color: var(--ui-copy); }
++.tc-ui-v8 .to-tapeout-market .em-body { padding: 0; }
++.tc-ui-v8 .to-tapeout-market :is(.em-center,.pc-center) .cc-tabs {
++  background: transparent;
++  border: 0;
++  border-bottom: 1px solid var(--ui-line);
++  padding: 0;
++  gap: 0 16px;
++  margin: 2px 0 14px;
++  border-radius: 0;
++}
++.tc-ui-v8 .to-tapeout-market :is(.em-center,.pc-center) .cc-tabs button {
++  padding: 6px 4px;
++  color: var(--ui-muted);
++  border: 0;
++  border-bottom: 2px solid transparent;
++  border-radius: 0;
++  line-height: 1.35;
++  font-weight: 540;
++  font-size: .875rem;
++}
++.tc-ui-v8 .to-tapeout-market :is(.em-center,.pc-center) .cc-tabs button:is(.active,[aria-current="page"]) {
++  color: var(--ui-accent);
++  background: transparent;
++  border-bottom-color: currentColor;
++  box-shadow: none;
++  font-weight: 680;
++}
++
++/* Shared search and filtering affordances. */
++.tc-ui-v8 .to-test1-lookup .to-test1-form { max-width: none; }
++.tc-ui-v8 .to-workspace :is(.em-filters,.pc-market-filters,.to-test1-form) label {
++  gap: 5px;
++  color: var(--ui-copy);
++  font-size: .8125rem;
++  font-weight: 540;
++}
++.tc-ui-v8 .to-workspace :is(.em-filters,.em-market-tools,.to-test1-form,.em-trait-filter) :is(input:not([type="checkbox"]),select,button) {
++  border: 1px solid var(--ui-line);
++  border-radius: 10px;
++  background-color: var(--ui-surface);
++  color: var(--ui-ink);
++  box-shadow: none;
++}
++.tc-ui-v8 .to-workspace :is(.em-filters,.to-test1-form,.em-trait-filter) button[type="submit"]:not(:disabled),
++.tc-ui-v8 .to-workspace .to-test1-toolbar .primary:not(:disabled) {
++  background: var(--ui-primary);
++  color: #fff;
++  box-shadow: none;
++  border-color: transparent;
++}
++.tc-ui-v8 .to-workspace .em-filters .em-trait-toggle:is([aria-expanded=true],[data-filtered=true]) {
++  background: var(--ui-tint);
++  color: var(--ui-accent);
++  border-color: currentColor;
++}
++.tc-ui-v8 .to-workspace .em-trait-filter:not([hidden]) {
++  background: var(--ui-surface);
++  border-color: var(--ui-line);
++  border-radius: 14px;
++}
++.tc-ui-v8 .to-workspace .em-rarity-options label:has(:checked) { color: var(--ui-accent); background: var(--ui-tint); }
++.tc-ui-v8 .to-workspace .em-rarity-options input[type=checkbox] { accent-color: var(--ui-primary); }
++.tc-ui-v8 #workspace-view .to-workspace :is(a,input,button,select,textarea,summary):focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
++
++/* Keep artwork at full tile width, with facts aligned on two baselines. */
++.tc-ui-v8 .to-tapeout-market .em-gallery { gap: 18px; margin-block-start: 20px; }
++.tc-ui-v8 .to-tapeout-market :is(.em-nft-tile,.cc-asset-nft-card.pc-market-tile),
++.tc-ui-v8 .to-test1-lookup .to-test1-card {
++  --tile-inset: 14px;
++  padding: 0;
++  border: 1px solid var(--ui-line);
++  border-radius: 15px;
++  box-shadow: none;
++  background: var(--ui-surface);
++  color: var(--ui-ink);
++}
++.tc-ui-v8 .to-tapeout-market .em-nft-tile {
++  display: flex;
++  flex-direction: column;
++  justify-content: space-between;
++}
++.tc-ui-v8 .to-tapeout-market .em-nft-tile > .em-nft {
++  container: market-nft / inline-size;
++  grid-template-columns: minmax(0,1fr) auto;
++  align-items: baseline;
++  gap: 4px;
++  color: inherit;
++  background: transparent;
++}
++.tc-ui-v8 .to-tapeout-market .em-nft .em-art {
++  grid-area: 1 / 1 / 2 / -1;
++  border-radius: 14px 14px 0 0;
++  margin-block-end: 7px;
++}
++.tc-ui-v8 .to-tapeout-market .em-nft .em-nft-series { grid-area: 2 / 1; padding-inline-start: var(--tile-inset); color: var(--ui-muted); }
++.tc-ui-v8 .to-tapeout-market .em-nft > small { grid-area: 2 / 2; text-align: end; color: var(--ui-muted); padding-inline-end: var(--tile-inset); }
++.tc-ui-v8 .to-tapeout-market .em-nft > strong { grid-area: 3 / 1; padding-inline-start: var(--tile-inset); font-size: 1rem; font-weight: 680; }
++.tc-ui-v8 .to-tapeout-market .em-nft .em-price { grid-area: 3 / 2; padding-inline-end: var(--tile-inset); text-align: end; max-width: 57cqi; font-size: .9375rem; line-height: 1.45; }
++.tc-ui-v8 .to-tapeout-market .em-nft :is(.em-price, .em-price .tc-mark, strong) { white-space: normal; overflow-wrap: anywhere; min-width: 0; letter-spacing: 0; }
++.tc-ui-v8 .to-tapeout-market .pc-market-tile .pc-market-thumb { border-radius: 14px 14px 0 0; }
++.tc-ui-v8 .to-tapeout-market .pc-market-tile .pc-market-caption { padding-inline: var(--tile-inset); }
++.tc-ui-v8 .to-tapeout-market .em-nft .tc-test1-badges > span { border: 0; padding: 4px 7px; }
++.tc-ui-v8 .to-tapeout-market .em-nft-actions { margin: 12px var(--tile-inset) var(--tile-inset); }
++.tc-ui-v8 .to-tapeout-market .em-nft-actions > button { border-radius: 9px; box-shadow: none; }
++.tc-ui-v8 .to-tapeout-market .em-nft-actions > .em-buy:not(:disabled) { background: var(--ui-primary); box-shadow: none; }
++.tc-ui-v8 .to-tapeout-market .em-nft-actions > .em-share-link { background: var(--ui-soft); color: var(--ui-copy); border-color: transparent; }
++.tc-ui-v8 .to-tapeout-market [data-guest-market] .em-nft-actions > .em-buy:not(:disabled) { background: var(--ui-tint); color: var(--ui-accent); }
++@container market-nft (max-width: 224px) {
++  .tc-ui-v8 .to-tapeout-market .em-nft .em-nft-series { grid-column: 1/-1; padding-inline-end: var(--tile-inset); }
++  .tc-ui-v8 .to-tapeout-market .em-nft > small { grid-row: 3; }
++  .tc-ui-v8 .to-tapeout-market .em-nft .em-price { grid-area: 4 / 1 / 5 / -1; min-width: 0; max-width: none; padding-inline-start: var(--tile-inset); text-align: start; font-size: .875rem; }
++}
++@container market-nft (max-width: 168px) {
++  .tc-ui-v8 .to-tapeout-market .em-nft .em-art[data-test1-badges] { aspect-ratio: auto; overflow: visible; background: transparent; }
++  .tc-ui-v8 .to-tapeout-market .em-nft .em-art[data-test1-badges] > img:not([hidden]) { display: block; block-size: auto; aspect-ratio: 1; border-radius: inherit; }
++  .tc-ui-v8 .to-tapeout-market .em-nft .em-art > .tc-test1-badges { position: static; margin-block-start: 6px; align-items: center; }
++  .tc-ui-v8 .to-tapeout-market .em-nft .em-art > .tc-test1-badges > span { font-size: .6875rem; padding: 2px 4px; }
++  .tc-ui-v8 .to-tapeout-market .em-nft .em-art .tc-test1-badges { margin-inline: 6px; gap: 3px; }
++}
++@container market-nft (max-width: 128px) {
++  .tc-ui-v8 .to-tapeout-market .em-nft .em-art > .tc-test1-badges { flex-direction: column; align-items: flex-start; }
++  .tc-ui-v8 .to-tapeout-market .em-nft .em-art > .tc-test1-badges > .tc-test1-nand { margin-inline-start: 0; }
++}
++.tc-ui-v8 .to-test1-lookup .to-test1-card:has(:checked) { border-color: var(--ui-accent); outline: 1px solid var(--ui-accent); }
++.tc-ui-v8 .to-test1-lookup .to-test1-toolbar.has-picks { background: var(--ui-raised); border: 0; box-shadow: var(--ui-shadow); }
++.tc-ui-v8 .to-test1-lookup .to-test1-pick { background: var(--ui-soft); color: var(--ui-copy); }
++.tc-ui-v8 .to-test1-lookup .to-test1-pick:has(:checked) { background: var(--ui-tint); color: var(--ui-accent); }
++.tc-ui-v8 .to-test1-lookup .to-test1-comparison { background: var(--ui-surface); border-radius: 14px; }
++.tc-ui-v8 .to-test1-lookup .to-test1-comparison tr > :first-child { padding-inline-start: 10px; }
++.tc-ui-v8 .to-test1-lookup .to-test1-comparison tbody tr:nth-child(even) { background: var(--ui-soft); }
++@media (max-width: 700px) {
++  .tc-ui-v8 .to-tapeout-market .em-gallery { gap: 10px; margin-block-start: 14px; }
++  .tc-ui-v8 .to-tapeout-market :is(.em-nft-tile,.cc-asset-nft-card.pc-market-tile) { --tile-inset: 9px; }
++  .tc-ui-v8 .to-tapeout-market .em-heading h2, .tc-ui-v8 .to-test1-lookup #to-test1-title { font-size: 1.125rem; }
++  .tc-ui-v8 .to-workspace :is(.em-filters, .to-test1-form) :is(input,select) { font-size: 1rem; }
++  .tc-ui-v8 .to-workspace .em-filters > button { padding-inline: 10px; }
++  .tc-ui-v8 .to-workspace .em-filters input::placeholder { font-size: .8125rem; }
++  .tc-ui-v8 .to-tapeout-market .em-nft-actions > button { padding-inline: 5px; }
++}
++@media (max-width: 520px) {
++  .tc-ui-v8 .to-test1-lookup .to-test1-results { grid-template-columns: repeat(2,minmax(0,1fr)); }
++}
++@media (hover:hover) and (pointer:fine) {
++  .tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button:not([aria-pressed="true"]):hover,
++  .tc-ui-v8 .to-workspace .em-heading [data-em="refresh"]:hover { background: var(--ui-soft); color: var(--ui-accent); }
++  .tc-ui-v8 .to-tapeout-market .em-nft-tile:hover, .tc-ui-v8 .to-test1-lookup .to-test1-card:hover { transform: none; border-color: var(--ui-accent); }
++  .tc-ui-v8 .to-tapeout-market .em-nft-actions > .em-buy:not(:disabled):hover,
++  .tc-ui-v8 .to-workspace :is(.em-filters,.to-test1-form) button[type="submit"]:not(:disabled):hover { background: color-mix(in srgb, var(--ui-primary), #142453 16%); color: #fff; }
++}
++@media (forced-colors:active) {
++  .tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
++}
+diff --git a/frontend-ui/styles/orbit-v285.css b/frontend-ui/styles/orbit-v285.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..f5ef40c2a245f84e95f6b0f358de20b7929097aa
+--- /dev/null
++++ b/frontend-ui/styles/orbit-v285.css
+@@ -0,0 +1,236 @@
++/* The same surfaces, type, controls and focus treatment across all workspaces. */
++body.tc-ui-v8 {
++  --ui-canvas: #0d111b;
++  --ui-surface: #151b29;
++  --ui-raised: #202839;
++  --ui-soft: #1c2434;
++  --ui-line: #30394c;
++  --ui-ink: #f4f6fd;
++  --ui-copy: #d0d8e8;
++  --ui-muted: #a2afc7;
++  --ui-accent: #abbaff;
++  --ui-primary: #4857d6;
++  --ui-tint: #283356;
++  --ui-shadow: 0 6px 16px -8px rgb(0 5 14 / .38), 0 22px 54px -34px #02040a;
++}
++body.tc-ui-v8:not(.dark-mode) {
++  --ui-canvas: #f3f5fa;
++  --ui-surface: #fff;
++  --ui-raised: #fff;
++  --ui-soft: #f4f6fb;
++  --ui-line: #dce2ed;
++  --ui-ink: #121b31;
++  --ui-copy: #354259;
++  --ui-muted: #586781;
++  --ui-accent: #3b4ccc;
++  --ui-primary: #4052d6;
++  --ui-tint: #e9eeff;
++  --ui-shadow: 0 3px 8px -5px rgb(25 42 79 / .1), 0 16px 42px -27px rgb(25 42 79 / .2);
++}
++html body.tc-ui-v8:is(.dark-mode,:not(.dark-mode)) {
++  --tc-v8-text: var(--ui-ink);
++  --tc-v8-copy: var(--ui-copy);
++  --tc-v8-muted: var(--ui-muted);
++  --tc-v8-line: var(--ui-line);
++  --tc-v8-blue: var(--ui-accent);
++  --tc-v8-bg: var(--ui-canvas);
++  --tc-v8-card: var(--ui-surface);
++  --tc-v8-panel: var(--ui-surface);
++  --tc-v8-elevated: var(--ui-raised);
++  --tc-v8-input: var(--ui-soft);
++  --tc-v8-soft: var(--ui-tint);
++  --tc-v8-focus: var(--ui-accent);
++  --tc-v8-action: var(--ui-primary);
++  --bg-canvas: var(--ui-canvas);
++  --bg-sidebar: var(--ui-surface);
++  --bg-surface-card: var(--ui-surface);
++  --tc-polish-glass: var(--ui-surface);
++  --tc-polish-shadow: var(--ui-shadow);
++  --tc-surface-shadow: var(--ui-shadow);
++  --tc-polish-line: var(--ui-line);
++  --tc-polish-brand: var(--ui-accent);
++  --tc-polish-action: var(--ui-primary);
++  --tc-polish-well: var(--ui-soft);
++  --tc-polish-form: var(--ui-soft);
++  --tc-polish-form-line: var(--ui-line);
++  --tc-polish-selected: var(--ui-tint);
++  --tc-polish-sheet: var(--ui-surface);
++  --tc-polish-backdrop: rgb(8 14 35 / .52);
++  --tc-dialog-shadow: 0 24px 72px -18px rgb(4 10 27 / .32);
++  --tc-specular: transparent;
++  color: var(--ui-ink);
++  background: var(--ui-canvas);
++  font-family: -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
++  text-underline-offset: .2em;
++  -webkit-font-smoothing: antialiased;
++  scrollbar-color: color-mix(in srgb,var(--ui-muted) 50%,transparent) transparent;
++}
++body.tc-ui-v8 :is(.app-shell,#workspace-view) {background:var(--ui-canvas)}
++body.tc-ui-v8 ::selection {background:#aab9ff;color:#111b3a}
++body.tc-ui-v8 :is(input,textarea,[contenteditable=true]) {caret-color:var(--ui-accent)}
++body.tc-ui-v8 :is(input,textarea)::placeholder {color:var(--ui-muted);opacity:1}
++body.tc-ui-v8 :is(input[type=checkbox],input[type=radio]) {accent-color:var(--ui-primary)}
++body.tc-ui-v8 :is(a,button,summary,select,input,textarea,[tabindex]):focus-visible {
++  outline:2px solid var(--ui-accent);outline-offset:2px;
++}
++body.tc-ui-v8 :is(.modal, .ta-dialog, .view-page, .ps-production, .main-nav) :is(button,a,input,select,textarea) {
++  scroll-margin-block:74px;
++}
++body.tc-ui-v8 :is(h1,h2,h3){letter-spacing:-.018em;text-wrap:balance}
++body.tc-ui-v8 :is(.primary,button.ta-primary):not(.danger) {
++  color:#fff;
++  background:var(--ui-primary);
++  border-color:transparent;
++  border-radius:11px;
++  box-shadow:none;
++  font-weight:630;
++  letter-spacing:0;
++}
++body.tc-ui-v8 button.secondary {border-color:var(--ui-line);color:var(--ui-copy);background:var(--ui-surface);box-shadow:none;border-radius:11px}
++body.tc-ui-v8 :is(.primary, .secondary, .ta-primary):disabled {opacity:.52;cursor:not-allowed}
++body.tc-ui-v8 :is(.modal, .view-page, .ta-dialog, .ps-production) :is(input.input,textarea.input,.field > select,.ta-content input:not([type=checkbox])) {
++  border-radius:10px;background-color:var(--ui-soft);color:var(--ui-ink);border-color:var(--ui-line);box-shadow:none;
++}
++body.tc-ui-v8 :is(.modal, .ta-dialog, .view-page) :is(.input, select, textarea):focus-visible {
++  outline:2px solid var(--ui-accent);outline-offset:1px;
++}
++body.tc-ui-v8 :is(.modal, .ta-dialog) {
++  background:var(--ui-surface);box-shadow:var(--tc-dialog-shadow);border:0;color:var(--ui-ink);border-radius:18px
++}
++body.tc-ui-v8 .modal-heading {padding-block-end:13px;border-block-end:1px solid var(--ui-line);margin-bottom:18px}
++body.tc-ui-v8 .modal-heading h2 {color:var(--ui-ink);font-size:1.25rem;font-weight:670}
++body.tc-ui-v8 .modal-heading button.icon-button {background:var(--ui-soft);border:0;color:var(--ui-copy);border-radius:50%}
++body.tc-ui-v8 .modal :is(.modal-copy,.field>span:first-child) {color:var(--ui-copy);line-height:1.55}
++body.tc-ui-v8 .modal .status-card {border-color:var(--ui-line);background:var(--ui-soft);border-radius:12px;box-shadow:none}
++body.tc-ui-v8 .ta-dialog :is(.ta-close,.ta-language,.ta-tabs){background:var(--ui-soft);color:var(--ui-copy);border:0;border-radius:11px}
++body.tc-ui-v8 .ta-dialog .ta-social-button {border-radius:11px;background:var(--ui-surface);border-color:var(--ui-line);color:var(--ui-ink)}
++body.tc-ui-v8 .ta-tabs :is(button[aria-selected=true],button.active) {border-radius:8px;color:var(--ui-accent);background:var(--ui-raised)}
++body.tc-ui-v8 .ta-dialog h2 {font-size:1.55rem;color:var(--ui-ink);font-weight:670}
++body.tc-ui-v8 .ta-dialog .ta-content label {color:var(--ui-copy)}
++/* Desktop rail stays dark to anchor the original mark in both themes. */
++body.tc-ui-v8 .app-shell > aside.deep-space-sidebar {
++  --rail-ink:#f4f6ff;--rail-muted:#bbc6dd;--rail-line:#29334d;
++  background:#10182d;
++  border-inline-end:1px solid #222d48;
++  color:var(--rail-ink);
++  isolation:isolate;
++}
++body.tc-ui-v8.dark-mode .app-shell > aside.deep-space-sidebar {background:#090e1b}
++body.tc-ui-v8 .deep-space-sidebar .brand {margin:3px 2px 32px}
++body.tc-ui-v8 .deep-space-sidebar .brand .brand-mark {border:0;border-radius:12px;box-shadow:none;background:none}
++body.tc-ui-v8 .deep-space-sidebar .brand .brand-word {font-size:clamp(17px,1.42vw,21px);letter-spacing:-.028em;color:#f5f8ff}
++body.tc-ui-v8 .deep-space-sidebar .main-nav {gap:7px}
++body.tc-ui-v8 .deep-space-sidebar .main-nav > button {
++  min-height:48px;border:0;border-radius:11px;padding-inline:14px;gap:12px;letter-spacing:0;color:#c6d0e5;
++}
++body.tc-ui-v8 .deep-space-sidebar .main-nav > button:is(.active,[aria-current=page]){
++  color:#fff;background:#4052cf;box-shadow:none;border:0;
++}
++body.tc-ui-v8 .deep-space-sidebar .main-nav > button:is(.active,[aria-current=page])::before {display:none}
++body.tc-ui-v8 .deep-space-sidebar .main-nav .rail-nav-mark {filter:none;width:22px;height:22px}
++body.tc-ui-v8 .deep-space-sidebar .main-nav > button.active .rail-nav-mark {filter:brightness(1.5)}
++body.tc-ui-v8 .deep-space-sidebar .sidebar-bottom {border-top:1px solid var(--rail-line);gap:12px;padding-block-start:13px}
++body.tc-ui-v8 .deep-space-sidebar .rail-utilities button {border:0;border-radius:9px;background:#202b46;color:#e4ebff}
++body.tc-ui-v8 .deep-space-sidebar #wallet-button {border:0;border-radius:12px;background:#1c2740;box-shadow:none;color:#fff}
++body.tc-ui-v8 .deep-space-sidebar #wallet-button .profile-avatar {border:0;box-shadow:none}
++body.tc-ui-v8 .deep-space-sidebar #install-button {background:#e1e7ff;color:#182b70;box-shadow:none;border:0}
++body.tc-ui-v8 .deep-space-sidebar :focus-visible {outline-color:#bdcaff;outline-offset:-2px}
++body.tc-ui-v8 #tapecircle-legacy-surface .mobile-nav {
++  border-radius:18px;background:var(--ui-surface);border-color:var(--ui-line);backdrop-filter:none;
++  box-shadow:0 6px 24px rgb(12 25 57 / .10);gap:3px;
++}
++body.tc-ui-v8 .mobile-nav button,.tc-ui-v8 #tapecircle-legacy-surface .mobile-nav button {
++  border:0;border-radius:13px;color:var(--ui-muted);font-size:.75rem;gap:3px;box-shadow:none
++}
++body.tc-ui-v8 #tapecircle-legacy-surface .mobile-nav button:is(.active,.selected) {
++  color:var(--ui-accent);font-weight:700;background:var(--ui-tint);border:0;
++}
++body.tc-ui-v8 .mobile-nav button .icon{color:inherit;stroke:currentColor;filter:none}
++@media(hover:hover) {
++  body.tc-ui-v8 .deep-space-sidebar .main-nav > button:not(.active):hover,
++  body.tc-ui-v8 .deep-space-sidebar #wallet-button:hover {background:#263350;color:#fff}
++  body.tc-ui-v8 button.primary:not(.danger):enabled:hover,body.tc-ui-v8 button.ta-primary:enabled:hover {background:#3245c1;box-shadow:0 4px 12px -5px #23349166}
++  body.tc-ui-v8 button.secondary:enabled:hover{background:var(--ui-tint);color:var(--ui-accent)}
++}
++@media(max-width:560px) {
++  body.tc-ui-v8 .ta-dialog {border-radius:18px 18px 0 0}
++  body.tc-ui-v8 .modal .input,body.tc-ui-v8 .ta-dialog input:not([type=checkbox]) {font-size:1rem}
++}
++/* A wallet and shortcuts are distinct tasks. Preserve native balances and units. */
++body.tc-ui-v8 #workspace-view:has(.ps-account-home) {background:var(--ui-canvas)}
++body.tc-ui-v8 #workspace-view .ps-account-home {
++  max-width:1040px;align-items:stretch;gap:18px;padding-bottom:calc(32px + var(--tc-mobile-dock-clearance,0px));
++}
++body.tc-ui-v8 .ps-account-home .ps-account-switch {
++  font-size:1.16rem;letter-spacing:-.016em;color:var(--ui-ink);font-weight:680;
++  background:none;border:0;padding:0 6px;box-shadow:none;border-radius:9px;
++}
++body.tc-ui-v8 .ps-account-home .ps-account-switch .icon:first-child {width:21px;height:21px;color:var(--ui-accent)}
++body.tc-ui-v8 #workspace-view .ps-account-home .ps-heading-actions {gap:7px}
++body.tc-ui-v8 .ps-account-home .ps-heading-actions .icon-button {
++  background:var(--ui-surface);border-radius:12px;color:var(--ui-copy);border:0;box-shadow:none;
++}
++body.tc-ui-v8 .ps-account-home button.ps-account-person {
++  border:0;background:transparent;color:var(--ui-ink);padding:4px 2px 10px;gap:15px;box-shadow:none;
++}
++body.tc-ui-v8 .ps-account-home .ps-account-person .ps-avatar {
++  border:0;border-radius:20px;box-shadow:none;background:var(--ui-tint);color:var(--ui-accent);font-weight:640
++}
++body.tc-ui-v8 .ps-account-home .ps-account-person strong{font-size:1.28rem;color:var(--ui-ink)}
++body.tc-ui-v8 .ps-account-home .ps-account-person small{font-size:.91rem;color:var(--ui-muted)}
++body.tc-ui-v8 .ps-account-home .ps-feature-panel {
++  border-radius:16px;background:var(--ui-surface);box-shadow:var(--ui-shadow);border:0;
++}
++body.tc-ui-v8 .ps-account-home .ps-feature-panel h2 {font-size:1.08rem;line-height:1.4;color:var(--ui-ink);font-weight:660}
++body.tc-ui-v8 .ps-account-home .ps-feature-grid button {
++  color:var(--ui-copy);font-weight:550;letter-spacing:0;font-size:.84rem;line-height:1.45;gap:8px;
++}
++body.tc-ui-v8 .ps-account-home .ps-feature-grid button[data-pf-action] > .ps-feature-icon {
++  border:0;box-shadow:none;border-radius:14px;background:var(--ui-tint);color:var(--ui-accent)
++}
++body.tc-ui-v8 .ps-account-home .ps-feature-grid button[data-pf-action] > .ps-feature-icon--teal {background:color-mix(in srgb,#15a597 12%,var(--ui-surface));color:#08746d}
++body.tc-ui-v8 .ps-account-home .ps-feature-grid button[data-pf-action] > .ps-feature-icon--rose {background:color-mix(in srgb,#e44b69 10%,var(--ui-surface));color:#b92852}
++body.tc-ui-v8 .ps-account-home .ps-feature-grid button[data-pf-action] > .ps-feature-icon--gold {background:color-mix(in srgb,#e9971d 13%,var(--ui-surface));color:#99500e}
++body.tc-ui-v8.dark-mode .ps-account-home .ps-feature-grid button[data-pf-action] > .ps-feature-icon--gold {color:#ffc077}
++body.tc-ui-v8.dark-mode .ps-account-home .ps-feature-grid button[data-pf-action] > .ps-feature-icon--rose {color:#ff94af}
++body.tc-ui-v8.dark-mode .ps-account-home .ps-feature-grid button[data-pf-action] > .ps-feature-icon--teal {color:#62dbc9}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card {
++  --tc-v8-text:#ffffff;--tc-v8-copy:#ecf0ff;--tc-v8-muted:#c5d4fa;--tc-v8-blue:#d2dfff;
++  position:relative;isolation:isolate;overflow:hidden;align-self:stretch;
++  border:0;background:#1d3068;color:#fff;box-shadow:var(--ui-shadow);border-radius:16px;
++  display:flex;flex-direction:column;justify-content:space-between;gap:8px;
++}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card::after {
++  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
++  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 480 400' fill='none'%3E%3Cg stroke='%2383a5ff' stroke-width='1.15'%3E%3Cellipse cx='478' cy='42' rx='177' ry='91' transform='rotate(-64 478 42)' opacity='0.32'/%3E%3Cellipse cx='478' cy='42' rx='182' ry='93' transform='rotate(-62 478 42)' opacity='0.34'/%3E%3Cellipse cx='478' cy='42' rx='187' ry='95' transform='rotate(-60 478 42)' opacity='0.37'/%3E%3Cellipse cx='478' cy='42' rx='192' ry='97' transform='rotate(-58 478 42)' opacity='0.39'/%3E%3Cellipse cx='478' cy='42' rx='197' ry='99' transform='rotate(-56 478 42)' opacity='0.42'/%3E%3Cellipse cx='478' cy='42' rx='202' ry='101' transform='rotate(-54 478 42)' opacity='0.44'/%3E%3Cellipse cx='478' cy='42' rx='207' ry='103' transform='rotate(-52 478 42)' opacity='0.46'/%3E%3Cellipse cx='478' cy='42' rx='212' ry='105' transform='rotate(-50 478 42)' opacity='0.49'/%3E%3Cellipse cx='478' cy='42' rx='217' ry='107' transform='rotate(-48 478 42)' opacity='0.51'/%3E%3Cellipse cx='478' cy='42' rx='222' ry='109' transform='rotate(-46 478 42)' opacity='0.54'/%3E%3Cellipse cx='478' cy='42' rx='227' ry='111' transform='rotate(-44 478 42)' opacity='0.56'/%3E%3Cellipse cx='478' cy='42' rx='232' ry='113' transform='rotate(-42 478 42)' opacity='0.58'/%3E%3Cellipse cx='478' cy='42' rx='237' ry='115' transform='rotate(-40 478 42)' opacity='0.61'/%3E%3Cellipse cx='478' cy='42' rx='242' ry='117' transform='rotate(-38 478 42)' opacity='0.63'/%3E%3Cellipse cx='478' cy='42' rx='247' ry='119' transform='rotate(-36 478 42)' opacity='0.66'/%3E%3Cellipse cx='478' cy='42' rx='252' ry='121' transform='rotate(-34 478 42)' opacity='0.68'/%3E%3Cellipse cx='478' cy='42' rx='257' ry='123' transform='rotate(-32 478 42)' opacity='0.70'/%3E%3Cellipse cx='478' cy='42' rx='262' ry='125' transform='rotate(-30 478 42)' opacity='0.73'/%3E%3Cellipse cx='478' cy='42' rx='267' ry='127' transform='rotate(-28 478 42)' opacity='0.75'/%3E%3Cellipse cx='478' cy='42' rx='272' ry='129' transform='rotate(-26 478 42)' opacity='0.78'/%3E%3Cellipse cx='478' cy='42' rx='277' ry='131' transform='rotate(-24 478 42)' opacity='0.80'/%3E%3Cellipse cx='478' cy='42' rx='282' ry='133' transform='rotate(-22 478 42)' opacity='0.82'/%3E%3Cellipse cx='478' cy='42' rx='287' ry='135' transform='rotate(-20 478 42)' opacity='0.85'/%3E%3Cellipse cx='478' cy='42' rx='292' ry='137' transform='rotate(-18 478 42)' opacity='0.87'/%3E%3C/g%3E%3C/svg%3E") right top / cover no-repeat;
++  opacity:.38;
++}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card :is(.ps-balance-head,.ps-balance-values,.ps-wallet-grid) {margin:0;min-width:0}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card .ps-balance-values {flex:1;align-content:center;min-height:76px;padding-block:12px;font-variant-numeric:tabular-nums}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card :is(.ps-balance-head h2,.ps-balance-head button,.ps-wallet-grid button,.ps-balance-values .ps-bem-amount,.ps-balance-values .ps-bem-unit) {
++  color:white;-webkit-text-fill-color:currentColor;text-shadow:none;
++}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card .ps-balance-head h2 {font-size:1.1rem}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card .ps-balance-values .ps-bem-amount {background:none;line-height:1.22}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card :is(.ps-balance-note,.ps-balance-scope){color:#d8e4ff;line-height:1.6;font-size:.86rem}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card :is(.ps-wallet-pill,.ps-balance-head button:not(.icon-button)) {border:1px solid #eef3ff40;background:#253e7c}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card .ps-wallet-grid {border-top:1px solid #eff5ff30;padding-top:13px}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card .ps-wallet-grid button>span {background:#eff4ff1a;border:0;color:white;border-radius:12px;box-shadow:none}
++body.tc-ui-v8 .ps-account-home section.ps-balance-card .ps-wallet-grid button .icon {color:white;stroke:currentColor;filter:none}
++body.tc-ui-v8 .ps-account-home .ps-balance-card :focus-visible{outline-color:white}
++@media(hover:hover) {
++  body.tc-ui-v8 .ps-account-home .ps-feature-grid button:hover {color:var(--ui-accent);background:var(--ui-soft)}
++  body.tc-ui-v8 .ps-account-home section.ps-balance-card .ps-wallet-grid button:hover > span {background:#ffffff38}
++}
++@media(max-width:700px) {
++  body.tc-ui-v8 #workspace-view .ps-account-home {padding:16px 12px calc(26px + var(--tc-mobile-dock-clearance,90px));gap:14px}
++  body.tc-ui-v8 .ps-account-home .ps-account-switch {font-size:1rem;gap:5px;padding:0}
++  body.tc-ui-v8 .ps-account-home .ps-heading {gap:6px;flex-wrap:wrap}
++  body.tc-ui-v8 .ps-account-home section.ps-balance-card {padding:17px 19px;gap:2px}
++  body.tc-ui-v8 .ps-account-home .ps-feature-panel {padding:19px 14px}
++  body.tc-ui-v8 .ps-account-home .ps-feature-grid {gap:12px 5px}
++}
++@media (prefers-reduced-motion:reduce) {
++  body.tc-ui-v8 :is(button,a,.modal,.mobile-nav,.ta-dialog){transition:none;scroll-behavior:auto}
++}
++body.tc-ui-v8:is(.dark-mode,:not(.dark-mode)) .app-shell > #workspace-view {background:var(--ui-canvas)}
+diff --git a/frontend-ui/styles/welcome-v285.css b/frontend-ui/styles/welcome-v285.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d3a8fff9a96bfef8403f658f72b47415d36a921
+--- /dev/null
++++ b/frontend-ui/styles/welcome-v285.css
+@@ -0,0 +1,122 @@
++/* The tilted ellipses follow the two sides of the TapeCircle mark. */
++body.tc-ui-v8.guest-mode .tc-welcome {
++  --landing-bg:#0c1120;
++  background:var(--landing-bg);
++}
++body.tc-ui-v8.guest-mode:not(.dark-mode) .tc-welcome {
++  --landing-bg:#f8f9fd;
++  background:var(--landing-bg);
++}
++.tc-welcome .tc-welcome-header,.tc-welcome .tc-welcome-main {
++  width:min(calc(100% - 8.8vw),1300px);
++}
++.tc-welcome .tc-welcome-header {min-height:84px;border-bottom:1px solid var(--ui-line);gap:20px}
++.tc-welcome .tc-welcome-brand {letter-spacing:-.035em;font-size:1.45rem;font-weight:720}
++.tc-welcome .tc-welcome-brand img {border:0;box-shadow:none;border-radius:12px}
++.tc-welcome .tc-start-nav {display:flex;gap:clamp(16px,3vw,56px);align-items:center}
++.tc-start-nav a {
++  color:var(--ui-copy);font-size:.96rem;font-weight:600;
++  display:flex;align-items:center;text-decoration:none;min-height:44px;
++}
++.tc-start-nav a:hover{color:var(--ui-accent)}
++.tc-welcome .tc-welcome-controls :is(.tc-welcome-utility,.tc-welcome-menu-toggle,.tc-welcome-login) {
++  color:var(--ui-copy);background:none;border:0;box-shadow:none;border-radius:11px;
++}
++.tc-welcome .tc-welcome-controls .tc-welcome-login {
++  margin-inline-start:6px;background:var(--ui-ink);color:var(--ui-surface);padding:0 18px;
++}
++.tc-welcome .tc-welcome-hero {
++  position:relative;
++  grid-template-columns:minmax(0,1fr) minmax(0,1.13fr);
++  padding:16px 0 20px;
++  min-height:min(62svh,600px);
++}
++.tc-welcome .tc-hero-copy {padding-inline-start:1.6vw}
++.tc-welcome .tc-hero-copy h1 {
++  font-weight:740;line-height:1.18;letter-spacing:-.036em;
++  color:var(--ui-ink);font-size:clamp(2.45rem,4.42vw,4.35rem);
++}
++body.tc-ui-v8 .tc-welcome .tc-hero-copy h1 span {
++  font-size:.815em;color:var(--ui-accent);background:none;-webkit-text-fill-color:currentColor;line-height:1.25;
++  display:block;margin-top:.2em;letter-spacing:-.027em;
++}
++.tc-welcome .tc-hero-copy p {font-size:1.075rem;line-height:1.83;max-width:min(30em,98%);color:var(--ui-muted);margin:22px 0 30px;text-wrap:balance}
++.tc-welcome .tc-hero-copy p span {display:inline-block;max-width:100%;vertical-align:top}
++.tc-welcome .tc-start-actions {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
++.tc-welcome .tc-start-actions a {
++  display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:50px;
++  padding:0 20px;color:var(--ui-copy);font-size:.95rem;font-weight:640;
++  border:1px solid var(--ui-line);border-radius:12px;background:var(--ui-surface);
++  text-decoration:none;box-shadow:none;transition:background-color .2s,color .2s;
++}
++.tc-welcome .tc-start-actions .tc-start-chat {background:var(--ui-primary);border-color:transparent;color:#fff}
++.tc-welcome .tc-start-actions .icon {color:inherit;stroke:currentColor;filter:none}
++.tc-welcome .tc-start-actions .tc-welcome-primary::before{display:none}
++.tc-welcome .tc-orbit-rings{color:#7994fc}
++.tc-ui-v8:not(.dark-mode) .tc-welcome .tc-orbit-rings {color:#5c6bdf}
++.tc-welcome .tc-orbit :is(.tc-orbit-guides,.tc-orbit-stars){opacity:.6}
++.tc-welcome .tc-orbit .tc-orbit-node {
++  width:9.4cqw;height:9.4cqw;border-radius:50%;background:var(--ui-surface);
++  color:var(--ui-accent);border:1px solid var(--ui-line);box-shadow:0 8px 18px -9px #152b7544;
++}
++.tc-welcome .tc-orbit .tc-orbit-node svg {width:83%;height:83%;filter:none}
++.tc-welcome .tc-orbit .tc-orbit-core-art {filter:drop-shadow(0 18px 20px #14235840)}
++.tc-welcome .tc-orbit .tc-orbit-companion {box-shadow:none;border:0;background:var(--ui-soft)}
++.tc-welcome .tc-feature-grid {
++  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding-block:23px 44px;
++  border-top:1px solid var(--ui-line);margin:0;
++}
++body.tc-ui-v8 .tc-welcome .tc-feature-grid .tc-feature {
++  grid-column:auto;min-height:0;background:none;box-shadow:none;border:0;
++  border-inline-start:1px solid var(--ui-line);border-radius:0;
++  display:grid;align-items:center;align-content:start;grid-template-columns:42px minmax(0,1fr);gap:14px;
++  padding:12px clamp(12px,2.35vw,40px);color:var(--ui-copy);
++}
++body.tc-ui-v8 .tc-welcome .tc-feature-grid .tc-feature:first-child{border:0}
++.tc-welcome .tc-feature-grid .tc-feature::before,.tc-welcome .tc-feature-grid .tc-feature::after{display:none}
++.tc-welcome .tc-feature-grid .tc-feature-heading{display:contents}
++.tc-feature-grid .tc-feature-heading>.tc-welcome-icon{position:absolute;inset:18px 7% auto auto;color:var(--ui-muted)}
++.tc-feature-grid .tc-feature-icon {height:42px;width:42px;border:0;border-radius:12px;background:var(--ui-tint);color:var(--ui-accent)}
++.tc-feature-grid .tc-feature h2{font-size:1.18rem;letter-spacing:-.015em;margin-inline-end:20px}
++.tc-feature-grid .tc-feature p{font-size:.865rem;line-height:1.55;color:var(--ui-muted)}
++.tc-feature-grid .tc-feature> :last-child{grid-column:1/-1;box-shadow:none;border:0;background:transparent}
++@media(hover:hover) {
++  .tc-welcome .tc-start-actions a:hover,.tc-welcome .tc-welcome-controls .tc-welcome-utility:hover {background:var(--ui-tint);color:var(--ui-accent)}
++  .tc-welcome .tc-start-actions .tc-start-chat:hover,.tc-welcome .tc-welcome-controls .tc-welcome-login:hover {background:#3245c1;color:white}
++  .tc-welcome .tc-feature-grid .tc-feature:hover h2 {color:var(--ui-accent)}
++  .tc-welcome .tc-feature-grid .tc-feature:hover .tc-feature-heading>.icon {transform:translateX(3px)}
++}
++@media(max-width:1000px) {
++  .tc-welcome .tc-start-nav{display:none}
++  .tc-welcome .tc-feature-grid .tc-feature> :last-child{display:none}
++  .tc-welcome .tc-feature-grid .tc-feature h2{font-size:1.06rem}
++  .tc-welcome .tc-start-actions a {font-size:.895rem;min-height:46px;padding-inline:12px;gap:6px}
++  .tc-welcome .tc-hero-copy {padding-inline-start:0}
++  .tc-welcome .tc-welcome-hero{min-height:auto;grid-template-columns:repeat(2,minmax(0,1fr))}
++}
++@media(max-width:760px) {
++  .tc-welcome .tc-welcome-header,.tc-welcome .tc-welcome-main {width:min(calc(100% - 36px),600px)}
++  .tc-welcome .tc-welcome-header {min-height:66px;border:0;border-bottom:1px solid var(--ui-line);gap:6px;box-shadow:none;background:none;padding-inline:0;border-radius:0;margin-top:0}
++  .tc-welcome .tc-welcome-brand {font-size:1.16rem;gap:7px}
++  .tc-welcome .tc-welcome-brand img {width:32px;height:32px;border-radius:10px}
++  .tc-welcome .tc-welcome-controls {gap:4px}
++  .tc-welcome .tc-welcome-controls .tc-welcome-login {padding-inline:13px;margin:0;min-height:40px}
++  .tc-welcome .tc-welcome-hero {grid-template-columns:1fr;padding:36px 0 8px}
++  .tc-welcome .tc-hero-copy {padding:0 2px}
++  .tc-welcome .tc-hero-copy h1{font-size:clamp(2rem,9.15vw,3rem)}
++  .tc-welcome .tc-hero-copy p{font-size:.975rem;line-height:1.65;margin:15px 0 19px;max-width:32em}
++  .tc-welcome .tc-orbit {margin:4px auto 0;max-width:397px}
++  .tc-welcome .tc-feature-grid {grid-template-columns:1fr;padding-top:0}
++  body.tc-ui-v8 .tc-welcome .tc-feature-grid .tc-feature {
++    border:0;border-top:1px solid var(--ui-line);padding:16px 4px;grid-column:1
++  }
++  .tc-welcome .tc-feature-grid .tc-feature>div:nth-child(2){padding-right:24px}
++  .tc-feature-grid .tc-feature-heading>.tc-welcome-icon {inset:calc(50% - 9px) 4px auto auto}
++  .tc-welcome .tc-feature-grid .tc-feature h2 {margin-bottom:2px}
++}
++@media(max-width:370px) {
++  html[lang^="en"] .tc-welcome .tc-start-actions a {width:100%}
++}
++@media(prefers-reduced-motion:reduce) {
++  .tc-welcome .tc-start-actions a {transition:none}
++}
+diff --git a/public/i18n/en/short-videos.js b/public/i18n/en/short-videos.js
+index 9caeb377f9eafa50374e10669995ce853ce7ebda..ec1d05df50dadc3e0fd4594c27deada25981aa00 100644
+--- a/public/i18n/en/short-videos.js
++++ b/public/i18n/en/short-videos.js
+@@ -30,6 +30,28 @@
+   const players = new Map();
+   const chatLookups = new WeakMap();
+   const chatFilmPosters = new Map();
++  const coverRequests = new WeakMap();
++  async function loadFilmCover(card, source, {film, media, valid = () => true} = {}) {
++    if (!source || chatFilmPosters.has(card) || coverRequests.has(card)) return;
++    const account = owner();
++    const request = {};
++    coverRequests.set(card, request);
++    const active = () => card.isConnected && owner() === account && coverRequests.get(card) === request && valid();
++    try {
++      const relay = await getRelay();
++      const clip = film || await relay.findFilm(source);
++      const url = await relay.filmCover(clip, active, media);
++      if (!url) return;
++      if (!active()) { URL.revokeObjectURL(url); return; }
++      chatFilmPosters.set(card, url);
++      if (card.hasAttribute('data-sv-chat')) showChatCover(card, url);
++      else card.querySelector('video').poster = url;
++    } catch { /* A missing preview must not disable playback. */ }
++    finally { if (coverRequests.get(card) === request) coverRequests.delete(card); }
++  }
++  function clearCovers(area) {
++    for (const card of area.querySelectorAll('[data-sv-id]')) releaseChatFilmPoster(card);
++  }
+   let current;
+   let chatObserver;
+   let chatArea;
+@@ -92,10 +114,6 @@
+     if (unload && binding) {
+       players.delete(video);
+       binding.cancel?.();
+-      if (binding.poster) {
+-        URL.revokeObjectURL(binding.poster);
+-        if (video.getAttribute('poster') === binding.poster) video.removeAttribute('poster');
+-      }
+     }
+   }
+ 
+@@ -142,14 +160,7 @@
+       if (!alive()) return;
+       const name = card.querySelector('[data-sv-film-title]');
+       if (name && clip.title) name.textContent = clip.title;
+-      if (clip.poster) void relay.getPoster(clip.poster).then(url => {
+-        if (!url) return;
+-        if (!alive()) { URL.revokeObjectURL(url); return; }
+-        binding.poster = url;
+-        video.poster = url;
+-        const image = card.querySelector('[data-sv-cover]');
+-        if (image) { image.src = url; image.hidden = false; }
+-      }).catch(() => {});
++      if (source && !ref && !video.poster) void loadFilmCover(card, source, {film:clip, media:video, valid:alive});
+       binding.cancel = relay.playFilm(video, clip, () => {}, fail);
+       video.addEventListener('canplay', () => {
+         if (!alive()) return;
+@@ -231,6 +242,8 @@
+       }
+       if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData && !document.hidden) {
+         void startPlayer(card, {muted: !view.sound});
++      } else if (card.dataset.svSource && !card.querySelector('video').poster) {
++        void loadFilmCover(card, card.dataset.svSource, {valid: () => alive(view) && view.active === card});
+       }
+     }
+     if (view.cursor && index >= track.children.length - 3) void loadPage(view);
+@@ -358,6 +371,7 @@
+ 
+   function leave() {
+     if (!current) return;
++    clearCovers(current.page);
+     for (const card of current.track.children) stopClip(card, true);
+     current = null;
+   }
+@@ -404,6 +418,7 @@
+   }
+ 
+   function releaseChatFilmPoster(card) {
++    coverRequests.delete(card);
+     const url = chatFilmPosters.get(card);
+     if (!url) return;
+     chatFilmPosters.delete(card);
+@@ -421,12 +436,7 @@
+       card.querySelector('video').setAttribute('aria-label', film.title);
+       card.dataset.svPlayback = JSON.stringify(film.ref);
+       card.dataset.svLoaded = 'true';
+-      if (film.poster) void relay.getPoster(film.poster).then(poster => {
+-        if (!poster) return;
+-        if (!active()) { URL.revokeObjectURL(poster); return; }
+-        chatFilmPosters.set(card, poster);
+-        showChatCover(card, poster);
+-      }).catch(() => {});
++      void loadFilmCover(card, url, {film});
+       return true;
+     } catch {
+       if (active()) statusOf(card).textContent = t("This film is temporarily unavailable.", 'This film is temporarily unavailable.');
+@@ -437,7 +447,7 @@
+   async function fetchChatCard(card, postId) {
+     const account = owner();
+     try {
+-      const {posts} = await api('GET', '/community/short-videos?id=' + postId);
++      const {posts} = await api('GET', (account ? '/community/short-videos' : '/community/public-short-videos') + '?id=' + postId);
+       if (!card.isConnected || account !== owner()) return false;
+       const post = posts[0];
+       const native = nativeOf(post);
+@@ -449,6 +459,7 @@
+       if (native) video.dataset.svVideo = native.url;
+       const cover = native?.posterUrl || coverOf(post);
+       if (cover) showChatCover(card, cover);
++      else if (card.dataset.svSource) void loadFilmCover(card, card.dataset.svSource);
+       const title = captionOf(post);
+       card.querySelector('[data-sv-film-title]').textContent = title;
+       video.setAttribute('aria-label', title);
+diff --git a/public/short-videos.js b/public/short-videos.js
+index 224251801308999e71104c75a7f10df55cbca11c..b83d8fcdfdf51f5c8814223439abc5d0b2197b48 100644
+--- a/public/short-videos.js
++++ b/public/short-videos.js
+@@ -30,6 +30,28 @@
+   const players = new Map();
+   const chatLookups = new WeakMap();
+   const chatFilmPosters = new Map();
++  const coverRequests = new WeakMap();
++  async function loadFilmCover(card, source, {film, media, valid = () => true} = {}) {
++    if (!source || chatFilmPosters.has(card) || coverRequests.has(card)) return;
++    const account = owner();
++    const request = {};
++    coverRequests.set(card, request);
++    const active = () => card.isConnected && owner() === account && coverRequests.get(card) === request && valid();
++    try {
++      const relay = await getRelay();
++      const clip = film || await relay.findFilm(source);
++      const url = await relay.filmCover(clip, active, media);
++      if (!url) return;
++      if (!active()) { URL.revokeObjectURL(url); return; }
++      chatFilmPosters.set(card, url);
++      if (card.hasAttribute('data-sv-chat')) showChatCover(card, url);
++      else card.querySelector('video').poster = url;
++    } catch { /* A missing preview must not disable playback. */ }
++    finally { if (coverRequests.get(card) === request) coverRequests.delete(card); }
++  }
++  function clearCovers(area) {
++    for (const card of area.querySelectorAll('[data-sv-id]')) releaseChatFilmPoster(card);
++  }
+   let current;
+   let chatObserver;
+   let chatArea;
+@@ -92,10 +114,6 @@
+     if (unload && binding) {
+       players.delete(video);
+       binding.cancel?.();
+-      if (binding.poster) {
+-        URL.revokeObjectURL(binding.poster);
+-        if (video.getAttribute('poster') === binding.poster) video.removeAttribute('poster');
+-      }
+     }
+   }
+ 
+@@ -142,14 +160,7 @@
+       if (!alive()) return;
+       const name = card.querySelector('[data-sv-film-title]');
+       if (name && clip.title) name.textContent = clip.title;
+-      if (clip.poster) void relay.getPoster(clip.poster).then(url => {
+-        if (!url) return;
+-        if (!alive()) { URL.revokeObjectURL(url); return; }
+-        binding.poster = url;
+-        video.poster = url;
+-        const image = card.querySelector('[data-sv-cover]');
+-        if (image) { image.src = url; image.hidden = false; }
+-      }).catch(() => {});
++      if (source && !ref && !video.poster) void loadFilmCover(card, source, {film:clip, media:video, valid:alive});
+       binding.cancel = relay.playFilm(video, clip, () => {}, fail);
+       video.addEventListener('canplay', () => {
+         if (!alive()) return;
+@@ -231,6 +242,8 @@
+       }
+       if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData && !document.hidden) {
+         void startPlayer(card, {muted: !view.sound});
++      } else if (card.dataset.svSource && !card.querySelector('video').poster) {
++        void loadFilmCover(card, card.dataset.svSource, {valid: () => alive(view) && view.active === card});
+       }
+     }
+     if (view.cursor && index >= track.children.length - 3) void loadPage(view);
+@@ -358,6 +371,7 @@
+ 
+   function leave() {
+     if (!current) return;
++    clearCovers(current.page);
+     for (const card of current.track.children) stopClip(card, true);
+     current = null;
+   }
+@@ -404,6 +418,7 @@
+   }
+ 
+   function releaseChatFilmPoster(card) {
++    coverRequests.delete(card);
+     const url = chatFilmPosters.get(card);
+     if (!url) return;
+     chatFilmPosters.delete(card);
+@@ -421,12 +436,7 @@
+       card.querySelector('video').setAttribute('aria-label', film.title);
+       card.dataset.svPlayback = JSON.stringify(film.ref);
+       card.dataset.svLoaded = 'true';
+-      if (film.poster) void relay.getPoster(film.poster).then(poster => {
+-        if (!poster) return;
+-        if (!active()) { URL.revokeObjectURL(poster); return; }
+-        chatFilmPosters.set(card, poster);
+-        showChatCover(card, poster);
+-      }).catch(() => {});
++      void loadFilmCover(card, url, {film});
+       return true;
+     } catch {
+       if (active()) statusOf(card).textContent = t('暂时无法预览这部影片。', 'This film is temporarily unavailable.');
+@@ -437,7 +447,7 @@
+   async function fetchChatCard(card, postId) {
+     const account = owner();
+     try {
+-      const {posts} = await api('GET', '/community/short-videos?id=' + postId);
++      const {posts} = await api('GET', (account ? '/community/short-videos' : '/community/public-short-videos') + '?id=' + postId);
+       if (!card.isConnected || account !== owner()) return false;
+       const post = posts[0];
+       const native = nativeOf(post);
+@@ -449,6 +459,7 @@
+       if (native) video.dataset.svVideo = native.url;
+       const cover = native?.posterUrl || coverOf(post);
+       if (cover) showChatCover(card, cover);
++      else if (card.dataset.svSource) void loadFilmCover(card, card.dataset.svSource);
+       const title = captionOf(post);
+       card.querySelector('[data-sv-film-title]').textContent = title;
+       video.setAttribute('aria-label', title);
+diff --git a/public/vendor/openyoutape/relay-playback.js b/public/vendor/openyoutape/relay-playback.js
+index 112fb01e0998b635f154485a2abe98bb86d16f6e..a9455fc590563433c847ea384738ea737d8c120f 100644
+--- a/public/vendor/openyoutape/relay-playback.js
++++ b/public/vendor/openyoutape/relay-playback.js
+@@ -37,7 +37,7 @@ export function prepareRelayPlayback(ref, {prebuffer=false}={}) {
+  };
+ }
+ 
+-export function startRelayPlayback(media, ref, {onStatus,onError,prepared}) {
++export function startRelayPlayback(media, ref, {onStatus,onError,prepared,preview=false}) {
+  const preparation=prepared??prepareRelayPlayback(ref);
+  const {signal}=preparation;
+  let stream,reader,startupTimer,lastUpdate=0,ready=false,attachment=0;
+@@ -111,7 +111,7 @@ export function startRelayPlayback(media, ref, {onStatus,onError,prepared}) {
+    }else fail(error);
+   };
+   try{
+-   const handle=await sdk.streamMedia(media,reader,{ahead:12,behind:10,onError:onStreamError});
++   const handle=await sdk.streamMedia(media,reader,{ahead:preview?1:12,behind:preview?0:10,onError:onStreamError});
+    if(signal.aborted||current!==attachment)handle.close();
+    else stream=handle;
+   }catch(error){onStreamError(error);}
+diff --git a/public/vendor/openyoutape/tapecircle.mjs b/public/vendor/openyoutape/tapecircle.mjs
+index a81cc5ae2c9ca876f72ee07f0e271aa19fcafa18..616e4be4b664852963c2a6ca2b72e6533ec889d0 100644
+--- a/public/vendor/openyoutape/tapecircle.mjs
++++ b/public/vendor/openyoutape/tapecircle.mjs
+@@ -74,11 +74,127 @@ export function playFilm(video, clip, status, failed) {
+   });
+ }
+ 
++// Only public manifests. A thumbnail never goes to the server or persistent storage.
++const thumbnails = new Map();
++const pendingCovers = new Map();
++const previewQueue = [];
++let previewCount = 0;
++
++function firstFrame(ref, media, needed) {
++  return new Promise(resolve => {
++    const video = media || document.createElement('video');
++    let stop, finished = false;
++    // Relay playback has a separate idle timer, reset on progress. Allow slower
++    // first chunks to finish while this card is visible, with an overall cap.
++    const timer = setTimeout(() => finish(null), 90_000);
++    const check = setInterval(() => { if (!needed()) finish(null); }, 500);
++    function finish(blob) {
++      if (finished) return;
++      finished = true;
++      clearTimeout(timer);
++      clearInterval(check);
++      video.removeEventListener('loadeddata', capture);
++      video.removeEventListener('error', fail);
++      stop?.();
++      resolve(blob);
++    }
++    function fail() { finish(null); }
++    function capture() {
++      if (!needed() || !video.videoWidth || !video.videoHeight || video.currentTime > 1) return fail();
++      try {
++        const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
++        const canvas = document.createElement('canvas');
++        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
++        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
++        canvas.getContext('2d', {alpha:false}).drawImage(video, 0, 0, canvas.width, canvas.height);
++        canvas.toBlob(finish, 'image/jpeg', .84);
++      } catch { fail(); }
++    }
++    video.addEventListener('loadeddata', capture, {once:true});
++    video.addEventListener('error', fail, {once:true});
++    if (media) {
++      if (media.readyState >= 2) capture();
++      return;
++    }
++    video.muted = true;
++    video.playsInline = true;
++    video.disableRemotePlayback = true;
++    try {
++      stop = startRelayPlayback(video, ref, {onStatus:()=>{},onError:fail,preview:true});
++    } catch { fail(); }
++  });
++}
++
++function nextPreview() {
++  if (previewCount >= 2 || !previewQueue.length) return;
++  previewCount++;
++  const {job, resolve} = previewQueue.shift();
++  job().catch(() => null).then(resolve).finally(() => { previewCount--; nextPreview(); });
++}
++
++async function makeCover(film, readers) {
++  const needed = () => readers.some(reader => reader.valid());
++  if (!needed()) return null;
++  if (film.poster) {
++    try {
++      const poster = await readPoster(film.poster);
++      if (poster) {
++        const blob = new Blob([poster.cover], {type:poster.type});
++        const image = new Image();
++        image.src = URL.createObjectURL(blob);
++        try { await image.decode(); return blob; } finally { URL.revokeObjectURL(image.src); }
++      }
++    } catch { /* Recover with the first video frame. */ }
++  }
++  if (!needed()) return null;
++  const current = readers.find(reader => reader.media && reader.valid())?.media;
++  if (current) return firstFrame(film.ref, current, needed);
++  if (navigator.connection?.saveData) return null;
++  return new Promise(resolve => {
++    previewQueue.push({resolve, job:async () => needed() ? firstFrame(film.ref, null, needed) : null});
++    nextPreview();
++  });
++}
++
++export async function filmCover(film, valid, media) {
++  if (!publicReference(film?.ref) || !valid()) return null;
++  const key = film.ref.manifest + ':' + (film.poster?.manifest || '');
++  let blob = thumbnails.get(key);
++  if (!blob) {
++    let task = pendingCovers.get(key);
++    if (!task) {
++      const readers = [];
++      const promise = Promise.resolve().then(() => makeCover(film, readers))
++        .then(result => {
++          if (result && readers.some(reader => reader.valid())) {
++            thumbnails.set(key, result);
++            if (thumbnails.size > 18) thumbnails.delete(thumbnails.keys().next().value);
++          }
++          return result;
++        }).finally(() => pendingCovers.delete(key));
++      task = {readers, promise};
++      pendingCovers.set(key, task);
++    }
++    task.readers.push({valid, media});
++    blob = await task.promise;
++  }
++  return blob && valid() ? URL.createObjectURL(blob) : null;
++}
++
+ for (const frame of globalThis.document?.querySelectorAll('.short-public-source[data-short-source]') || []) {
+   const video = frame.querySelector('video');
+   const play = frame.querySelector('button');
+   const note = frame.querySelector('[role="status"]');
+   let dispose;
++  if (frame.dataset.shortSource && !frame.dataset.shortPlayback) {
++    const valid = () => frame.isConnected && !dispose;
++    void findFilm(frame.dataset.shortSource).then(film => filmCover(film, valid)).then(url => {
++      if (!url) return;
++      if (!valid()) { URL.revokeObjectURL(url); return; }
++      video.poster = url;
++      window.addEventListener('pagehide', () => URL.revokeObjectURL(url), {once:true});
++    }).catch(() => {});
++  }
+   play.addEventListener('click', async () => {
+     play.disabled = true;
+     dispose?.();
