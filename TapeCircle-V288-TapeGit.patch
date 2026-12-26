@@ -1,0 +1,419 @@
+TapeCircle V288 | TapeGit 合并确认
+
+基于 RaccooonForge/tapecircle-tapeout-accelerate 的 V287 公开源码。
+从原始源码包开始时，请按顺序应用 V286 和 V287 补丁，再应用本补丁。
+已有 V287 的用户只需将本补丁放在 TapeCircle 目录旁边，在该目录内运行以下命令。
+
+    git -c core.whitespace=cr-at-eol,-blank-at-eof apply --check ../TapeCircle-V288-TapeGit.patch
+    git -c core.whitespace=cr-at-eol,-blank-at-eof apply ../TapeCircle-V288-TapeGit.patch
+
+本次只更新 TapeGit 的两个浏览器模块和一份样式表。已有 V287 构建的用户刷新页面即可。
+如果有尚未完成的发布，请先在原页面核对进度并完成发布，再刷新页面。
+首次构建请按 V287 补丁中的步骤安装依赖并构建前端。
+
+打开 /tapeout?section=tapegit，选择文件并预览费用。支持合并的钱包会优先按批确认。
+大项目可能分成多批。手动选择容器合并时，每批会另收页面列出的容器合并费。
+各方式均需支付网络费。请自行核对钱包提示和文件内容，链上发布的内容会永久公开。
+
+diff --git a/public/tapegit-center.mjs b/public/tapegit-center.mjs
+index f6455529fef9d09fd2ce93349be1bd94447dea07..c0320a90eea5b3eee6a7886df7e3e01c0748fde1 100644
+--- a/public/tapegit-center.mjs
++++ b/public/tapegit-center.mjs
+@@ -1,7 +1,7 @@
+ // All project contents stay in this view's memory until the owner chooses to publish.
+ import {readProject} from './tapegit-files.mjs';
+ import {buildPack,readHead} from './tapegit-pack.mjs';
+-import {inspectRepo,quoteUpload,publishRepo} from './tapegit-chain.mjs';
++import {inspectRepo,quoteUpload,publishRepo,changeApprovalMode} from './tapegit-chain.mjs';
+ 
+ const views=new WeakMap();
+ const tr=(zh,en)=>document.documentElement.lang?.toLowerCase().startsWith('en')?en:zh;
+@@ -113,21 +113,36 @@ export function mount(host,{guest=false}={}){
+       <div class="tg-actions">${button('estimate',tr('预览与估价','Review fees')+icon('arrow'),true)}${button('connect',tr('重新查找','Refresh'))}</div>${createHelp}</div>`;
+   }
+ 
++  function approvalOptions(q){
++    if(q.count<2)return '';
++    if(!q.supported&&q.containerFee===null)return `<p>${tr('当前钱包未提供合并确认。已完成的操作无需重复确认。','Batch approval is unavailable. Completed steps will be skipped.')}</p>`;
++    const choice=(mode,label,n,detail)=>`<button type="button" data-mode="${mode}" aria-pressed="${q.mode===mode}">
++      <strong>${label}</strong><span>${n} ${tr('次','approval'+(n===1?'':'s'))}</span><small>${detail}</small></button>`;
++    const cost=q.containerFee===null?'':tr('另收 ','Adds ')+okb(q.containerFee);
++    return `<div class="tg-modes" role="group" aria-label="${tr('选择确认方式','Choose approval method')}">
++      ${q.supported?choice('wallet',tr('钱包合并','Wallet batch'),q.batchCount,tr('免容器合并费','No container fee')):''}
++      ${choice('single',tr('逐笔确认','Separate'),q.count,tr('仅付网络费','Network fees only'))}
++      ${q.containerFee!==null&&(!q.supported||partial||q.mode==='container')?choice('container',tr('容器合并','Container batch'),q.batchCount,cost):''}
++    </div>${q.mode==='container'?`<p>${tr('合并费由电路容器收取，已计入下方总额。','The container fee is included in the total below.')}</p>`:''}`;
++  }
++
+   function review(){
+     const {repo,pack}=plan;
+     const enough=quote&&quote.fee<=quote.balance;
+     return `<div class="tg-section">
+       <div class="tg-row"><h3>${repo.head?tr('更新已有项目','Update project'):tr('首次发布','First publication')}</h3>
+       ${link(repoURL(repo.circuit),repo.circuit+'.tape')}</div>
+-      <p>${esc(repo.branch.slice(11))} · ${size(pack.bytes.length)} · X Layer · ${esc(short(owner))}</p>
+-      ${quote?`<dl>
+-        <div><dt>${tr('预计网络费上限','Estimated maximum fee')}</dt><dd>${okb(quote.fee)}</dd></div>
++      <p>${esc(repo.branch.slice(11))} · ${size(pack.bytes.length)} · X Layer · <bdi>${esc(short(owner))}</bdi></p>
++      ${quote?`${approvalOptions(quote)}<dl>
++        <div><dt>${tr('预计钱包确认','Estimated approvals')}</dt><dd>${quote.approvals} ${tr('次','approval'+(quote.approvals===1?'':'s'))}${quote.batch?` · ${quote.count} ${tr('项操作','calls')}`:''}</dd></div>
++        <div><dt>${quote.mode==='wallet'?tr('预计网络费','Estimated network fee'):tr('预计网络费上限','Estimated maximum network fee')}</dt><dd>${okb(quote.networkFee)}</dd></div>
++        ${quote.mode==='container'?`<div><dt>${tr('容器合并费','Container fee')}</dt><dd>${okb(quote.serviceFee)}</dd></div>
++          <div><dt>${tr('预计总费用上限','Estimated maximum total')}</dt><dd>${okb(quote.fee)}</dd></div>`:''}
+         <div><dt>${tr('钱包余额','Wallet balance')}</dt><dd>${okb(quote.balance)}</dd></div>
+-        <div><dt>${tr('还需钱包确认','Remaining approvals')}</dt><dd>${quote.count} ${tr('次','transactions')}</dd></div>
+-      </dl>${!enough?`<p class="tg-warning">${tr('当前钱包余额不足，请补充 OKB，再刷新费用。','Not enough OKB. Add funds and refresh fees.')}</p>`:
++      </dl>${!enough?`<p class="tg-warning">${quote.mode==='container'?tr('余额不足以支付合并费和网络费，可切换到逐笔确认。','Insufficient balance for both fees. Try separate approvals.'):tr('当前钱包余额不足，请补充 OKB，再刷新费用。','Not enough OKB. Add funds and refresh fees.')}</p>`:
+       quote.count?`<label class="tg-consent"><input type="checkbox" data-tg-field="agree"><span>${tr('我已检查文件，确认从第一笔交易起内容永久公开，费用以钱包为准。','I reviewed the files. Content is permanently public from the first transaction. The wallet shows actual fees.')}</span></label>`:''}`:''}
+       <div class="tg-actions">
+-        ${quote&&enough?button('publish',!quote.count?tr('核对发布结果','Verify publication'):partial?tr('继续发布','Continue publishing'):tr('确认发布','Publish project'),true,!!quote.count):''}
++        ${quote&&enough?button('publish',!quote.count?tr('核对发布结果','Verify publication'):quote.batch?tr('合并发布','Publish batch'):partial?tr('继续发布','Continue publishing'):tr('确认发布','Publish project'),true,!!quote.count):''}
+         ${button('refresh',partial?tr('检查进度与费用','Check progress and fees'):tr('刷新费用','Refresh fees'),!quote)}
+         ${button('back',tr('返回修改','Back'))}
+       </div></div>`;
+@@ -149,7 +164,14 @@ export function mount(host,{guest=false}={}){
+     const token=++revision;
+     running=true;busy=label;problem=progress='';render();
+     const check=()=>{if(revision!==token||!host.isConnected||lifetime.signal.aborted)throw Error('cancelled');};
+-    const provider={async request(args){check();const value=await wallet.request(args);check();return value;}};
++    const provider={async request(args){
++      check();
++      const value=await wallet.request(args);
++      // Preserve a returned transaction/batch ID even if the view closed while
++      // the wallet was open. The next progress callback stops any further work.
++      if(!['eth_sendTransaction','wallet_sendCalls'].includes(args.method))check();
++      return value;
++    }};
+     try{await task(provider,check);}
+     catch(e){
+       if(revision===token){
+@@ -219,23 +241,35 @@ export function mount(host,{guest=false}={}){
+     await refresh(provider,check);
+   }
+   async function refresh(provider,check){
++    const mode=quote?.mode||'auto';
+     quote=null;
+-    const next=await quoteUpload(plan.repo,plan.pack,provider);check();quote=next;
++    const next=await quoteUpload(plan.repo,plan.pack,provider,mode);check();quote=next;
+   }
+   async function publish(provider,check){
+     const submitted=quote;
+     quote=null; partial=true;
+     const {repo,pack}=plan;
+-    await publishRepo(repo,pack,provider,submitted,({done,total,hash,step})=>{
++    await publishRepo(repo,pack,provider,submitted,({done,total,hash,step,approved,approvals})=>{
+       check();
+-      const label=step==='verify'||done===total?tr('正在核对仓库','Verifying the repository'):
+-        hash?tr('等待链上确认','Waiting for confirmation'):tr('请在钱包中核对交易','Review the request in your wallet');
+-      host.querySelector('[data-progress]').textContent=`${label} · ${done} / ${total}`;
++      const verified=step==='verify'||done===total;
++      const label=verified?tr('正在核对仓库','Verifying the repository'):
++        step==='simulate'?tr('正在模拟合并交易','Simulating the batch'):
++        hash||step==='pending'?tr('等待链上确认','Waiting for confirmation'):
++        step==='batch'?tr('请在钱包确认合并发布','Approve the batch in your wallet'):tr('请在钱包中核对交易','Review the request in your wallet');
++      host.querySelector('[data-progress]').textContent=verified?label:`${label} · ${Math.min(approved+1,approvals)} / ${approvals}`;
+     });
+     check();receipt=repoURL(repo.circuit);project=null;resetPlan();
+   }
+   const listen=(type,fn)=>host.addEventListener(type,fn,{signal:lifetime.signal});
+   listen('click',e=>{
++    const mode=e.target.closest('button[data-mode]')?.dataset.mode;
++    if(mode&&quote&&quote.mode!==mode&&!running&&['wallet','single','container'].includes(mode)){
++      try{quote=changeApprovalMode(quote,mode);problem='';}
++      catch{quote=null;problem=tr('请刷新费用后重试。','Refresh fees and try again.');}
++      render();
++      host.querySelector(`[data-mode="${mode}"]`)?.focus({preventScroll:true});
++      return;
++    }
+     const action=e.target.closest('button[data-tg]')?.dataset.tg;
+     if(!action||running)return;
+     if(action==='files'||action==='folder'){host.querySelector(`[data-pick="${action}"]`).click();return;}
+diff --git a/public/tapegit-chain.mjs b/public/tapegit-chain.mjs
+index 75cd847765fb61dfc1dc99caf245ca039a3d6d68..bae718ee9d416c81ef9f0e140eba8ccc7cf258b3 100644
+--- a/public/tapegit-chain.mjs
++++ b/public/tapegit-chain.mjs
+@@ -1,5 +1,5 @@
+-// TapeGit / X Layer. Every write is a separate wallet confirmation by the
+-// circuit holder. No operator, signing key or raw transaction enters this page.
++// TapeGit / X Layer. Only the circuit holder's wallet approves writes.
++// No operator, signing key or raw transaction enters this page.
+ const FACTORY='0x1f09daefa827f02cbb40967cc91b259763760761';
+ const OPENER='0x536add8f30f03b69f6fbf29d425a816a0dc50106';
+ const SITE='0xd6efb7adcc9c83dc4924ad56f6a8e4e969b9adb6';
+@@ -23,14 +23,17 @@ async function rpc(provider,method,params=[]){
+   let timer;
+   try {
+     const req=provider.request({method,params});
+-    if(method==='eth_sendTransaction')return await req;
++    if(method==='eth_sendTransaction'||method==='wallet_sendCalls')return await req;
+     return await Promise.race([req,new Promise((_,reject)=>{timer=setTimeout(reject,30000);})]);
+   } catch(error) {
+     if(error?.en)throw error;
+-    if(Number(error?.code)===4001||/denied by user|user (rejected|denied)/i.test(error?.message))
++    if([4001,5750].includes(Number(error?.code))||/denied by user|user (rejected|denied)/i.test(error?.message))
+       fail('钱包确认已取消。已写入的内容仍在链上，可重新核对后继续。','Wallet request cancelled. Confirmed data stays on-chain. Review and resume.',4001);
+     if(/insufficient funds|insufficient balance/i.test(error?.message))funds();
+-    if(method==='eth_sendTransaction')fail('交易提交结果未知，请先核对钱包记录，再重新检查进度。','Transaction status unknown. Check wallet activity before retrying.');
++    if(method==='wallet_sendCalls'&&[4200,-32601,-32602,5700,5710,5740,5760].includes(Number(error?.code)))
++      fail('钱包无法合并这组操作。请重新检查进度，或切换到逐笔确认。','The wallet cannot combine these calls. Check progress or choose separate approvals.');
++    if(method==='eth_sendTransaction'||method==='wallet_sendCalls')fail('交易提交结果未知，请先核对钱包记录，再重新检查进度。','Transaction status unknown. Check wallet activity before retrying.');
++    if(method==='wallet_getCallsStatus')unconfirmed();
+     fail('无法读取 X Layer，请检查网络或钱包连接后重试。','Cannot read X Layer. Check your network and wallet connection.');
+   } finally {clearTimeout(timer);}
+ }
+@@ -249,7 +252,8 @@ async function prepare(provider,repo,pack){
+   if(!snapshots.has(repo)||!repo.opened||(!repo.loaded&&repo.head))refresh();
+   await signer(provider,repo.owner);
+   const p=pending.get(repo.container);
+-  if(p)await receipt(provider,repo,p.hash,p.to,false);
++  if(p?.id)await batchReceipt(provider,repo,p.id,false);
++  else if(p)await receipt(provider,repo,p.hash,p.to,false);
+   const {head,packName:name}=pack;
+   if(!hex40.test(head)||/^0+$/.test(head)||!(pack.bytes instanceof Uint8Array))invalid();
+   if(pack.bytes.length>MAX_PACK)tooBig();
+@@ -277,15 +281,123 @@ async function prepare(provider,repo,pack){
+   if(!before.pointer)steps.push({step:'head',to:REFS,gas:250000n,data:encode('10464750',c,enc.encode(repo.branch))});
+   return {before,target,steps};
+ }
+-export async function quoteUpload(repo,pack,provider){
++// Leave room for account wrappers, the Git index and refs under wallet/RPC
++// payload limits. Only the final batch may advance the branch.
++function groupWrites(steps){
++  const groups=[];
++  for(const step of steps){
++    if(!groups.length||(step.step==='pack'&&groups.at(-1).length===4))groups.push([]);
++    groups.at(-1).push(step);
++  }
++  return groups;
++}
++
++// Older wallets may never answer a capability probe. Do not let this delay
++// ordinary publishing, and never request an account upgrade ("ready").
++async function optional(read){
++  let timer;
++  try{return await Promise.race([read(),new Promise(resolve=>{timer=setTimeout(resolve,2500,null);})]);}
++  catch{return null;}
++  finally{clearTimeout(timer);}
++}
++async function walletBatch(provider,owner){
++  const caps=await optional(()=>provider.request({method:'wallet_getCapabilities',params:[owner,['0xc4']]}));
++  return (caps?.['0xc4']?.atomic??caps?.['0xC4']?.atomic??caps?.['0x0']?.atomic)?.status==='supported';
++}
++
++// TapeOut's own container can execute a paid batch. Only offer this as an
++// explicit choice. Never grant an editor role or send value to a subcall.
++async function containerPrice(provider,repo){
++  const [holder,fee,editor]=await Promise.all([
++    call(provider,repo.container,'8da5cb5b'),call(provider,repo.container,'87d26640'),
++    call(provider,SITE,'bcfe519c',asWord(repo.container),asWord(repo.container))
++  ]);
++  if(holder.length!==64||fee.length!==64||acct(holder)!==repo.owner||uint(editor,0,1)!==1)denied();
++  return BigInt('0x'+fee);
++}
++function containerCall(repo,group,price){
++  // executeBatch(address[],uint256[],bytes[]). Offsets in bytes[] start
++  // immediately after the array length. Inputs only come from prepare().
++  const n=group.length;
++  if(!n||n>7)invalid();
++  let addresses=word(n),offsets='',tail='';
++  for(const {to,data} of group){
++    if(to!==SITE&&to!==REFS)invalid();
++    addresses+=asWord(to);
++    offsets+=word(n*32+tail.length/2);
++    const body=data.slice(2);
++    tail+=word(body.length/2)+body.padEnd(Math.ceil(body.length/64)*64,'0');
++  }
++  const values=word(n)+word(0).repeat(n),stride=(n+1)*32;
++  const data='0x47e1da2a'+word(96)+word(96+stride)+word(96+2*stride)+addresses+values+word(n)+offsets+tail;
++  return {from:repo.owner,to:repo.container,data,value:quantity(price)};
++}
++const batchFailed=()=>fail('合并交易未完成。请检查进度，再选择合并或逐笔确认。','Batch failed. Review progress before retrying or using separate approvals.');
++async function simulateContainer(provider,tx,n,gas){
++  // Only simulate the actual payload after the user reviewed it for publication.
++  const [raw,estimate]=await Promise.all([
++    rpc(provider,'eth_call',[tx,'latest']),rpc(provider,'eth_estimateGas',[tx])
++  ]);
++  let expected='0x'+word(32)+word(n);
++  for(let i=0;i<n;i++)expected+=word((n+i)*32);
++  if(lower(raw)!==expected+word(0).repeat(n))batchFailed();
++  if(num(estimate)>gas)refresh();
++}
++async function batchReceipt(provider,repo,id,poll){
++  const deadline=Date.now()+120000;
++  for(;;){
++    const r=await rpc(provider,'wallet_getCallsStatus',[id]);
++    if(r?.id!==id||lower(r.chainId)!=='0xc4'||!Number.isInteger(r.status))unconfirmed();
++    if(r.status>=400&&r.status<700){
++      pending.delete(repo.container);
++      batchFailed();
++    }
++    if(r.status===200){
++      if(r.atomic!==true||!Array.isArray(r.receipts)||!r.receipts.length||
++          !r.receipts.every(t=>txHash.test(t?.transactionHash)&&t.blockNumber!=null&&num(t.status)===1n))unconfirmed();
++      pending.delete(repo.container);
++      return r.receipts.at(-1).transactionHash;
++    }
++    if(!poll||r.status<100||r.status>=200||Date.now()>deadline)unconfirmed();
++    await wait(1200);
++  }
++}
++const batchOverhead=350000n;
++const gasFor=group=>group.reduce((sum,s)=>sum+s.gas,group.length>1?batchOverhead:0n);
++export async function quoteUpload(repo,pack,provider,mode='auto'){
+   if(writing.has(repo?.container))busy();
+   const plan=await prepare(provider,repo,pack);
+-  const [price,balance]=await Promise.all([rpc(provider,'eth_gasPrice'),rpc(provider,'eth_getBalance',[repo.owner,'latest'])]);
+-  const gasPrice=num(price);
++  const multi=plan.steps.length>1;
++  const [price,balance,supported,unit]=await Promise.all([
++    rpc(provider,'eth_gasPrice'),rpc(provider,'eth_getBalance',[repo.owner,'latest']),
++    multi&&walletBatch(provider,repo.owner),multi?optional(()=>containerPrice(provider,repo)):null
++  ]);
++  return pricePlan({repo,...plan,gasPrice:num(price),balance:num(balance),supported,unit},mode);
++}
++
++// Switching the review selector only changes the local estimate. It consumes
++// the old quote and still requires fresh on-chain checks before any write.
++export function changeApprovalMode(quote,mode){
++  const plan=quotes.get(quote);
++  if(!plan||writing.has(plan.repo.container))refresh();
++  const next=pricePlan(plan,mode);
++  quotes.delete(quote);
++  return next;
++}
++function pricePlan(plan,mode){
++  const {steps,supported,unit,gasPrice,balance}=plan,count=steps.length;
+   if(gasPrice===0n)refresh();
+-  const fee=plan.steps.reduce((sum,s)=>sum+s.gas,0n)*gasPrice;
+-  const q=Object.freeze({fee,count:plan.steps.length,balance:num(balance),gasPrice});
+-  quotes.set(q,{repo,...plan});
++  if(count<2)mode='single';
++  if(mode==='auto')mode=supported?'wallet':'single';
++  if((mode==='wallet'&&!supported)||(mode==='container'&&unit===null)||!['wallet','single','container'].includes(mode))refresh();
++  const batches=groupWrites(steps);
++  const groups=mode==='single'?steps.map(s=>[s]):batches;
++  const networkFee=groups.reduce((sum,group)=>sum+gasFor(group),0n)*gasPrice;
++  const containerFee=unit===null?null:unit*BigInt(batches.length);
++  const serviceFee=mode==='container'?containerFee:0n;
++  const q=Object.freeze({fee:networkFee+serviceFee,networkFee,serviceFee,containerFee,supported,mode,
++    batch:mode!=='single',count,approvals:groups.length,batchCount:batches.length,balance,gasPrice});
++  quotes.set(q,{...plan,groups});
+   return q;
+ }
+ 
+@@ -308,35 +420,61 @@ export async function publishRepo(repo,pack,provider,quote,onProgress=()=>{}){
+   if(!plan||plan.repo!==repo||plan.target.head!==pack.head||plan.target.path!==PACK+pack.packName||
+     !(pack.bytes instanceof Uint8Array)||!equal(plan.target.bytes,pack.bytes))refresh();
+   if(writing.has(repo.container))busy();
+-  const {before,target,steps}=plan,total=steps.length,expected={...before};
+-  let done=0,hash='';
+-  const report=step=>onProgress({step,done,total,hash});
++  const {before,target,steps,groups,unit}=plan,total=steps.length,expected={...before};
++  let done=0,hash='',approved=0;
++  const report=step=>onProgress({step,done,total,hash,approved,approvals:groups.length});
+   writing.add(repo.container);
+   quotes.delete(quote);
+   try{
+     if(pending.has(repo.container))refresh();
+     await signer(provider,repo.owner);
+-    if(total){
++    let budget=quote.fee;
++    for(const group of groups){
++      const first=group[0],combined=group.length>1,step=combined?'batch':first.step;
++      await checkProgress(provider,repo,target,expected,combined||done===0||step==='index');
+       const [price,balance]=await Promise.all([rpc(provider,'eth_gasPrice'),rpc(provider,'eth_getBalance',[repo.owner,'latest'])]);
+       if(num(price)>quote.gasPrice)refresh();
+-      if(num(balance)<quote.fee)funds();
+-    }
+-    for(const {to,gas,data,step} of steps){
+-      await checkProgress(provider,repo,target,expected,done===0||step==='index');
+-      await signer(provider,repo.owner);
++      if(num(balance)<budget)funds();
+       hash='';
+-      report(step);
+-      hash=await rpc(provider,'eth_sendTransaction',[{from:repo.owner,to,data,value:'0x0',chainId:'0xc4',
+-        gas:quantity(gas),gasPrice:quantity(quote.gasPrice)}]);
+-      if(!txHash.test(hash))unconfirmed();
+-      pending.set(repo.container,{to,hash});
+-      report(step);
+-      await receipt(provider,repo,hash,to,true);
+-      if(step==='pack')expected.chunks++;
+-      if(step==='index')expected.index=target.index;
+-      if(step==='ref')expected.head=target.head;
+-      if(step==='head')expected.pointer=repo.branch;
+-      done++;
++      const gas=gasFor(group);
++      if(quote.mode==='wallet'){
++        if(!await walletBatch(provider,repo.owner))refresh();
++        await signer(provider,repo.owner);
++        report(step);
++        const result=await rpc(provider,'wallet_sendCalls',[{
++          version:'2.0.0',from:repo.owner,chainId:'0xc4',atomicRequired:true,
++          calls:group.map(({to,data})=>({to,data,value:'0x0'}))
++        }]);
++        const id=result?.id;
++        if(typeof id!=='string'||!id.length||id.length>8194)unconfirmed();
++        pending.set(repo.container,{id});
++        report('pending');
++        hash=await batchReceipt(provider,repo,id,true);
++      }else{
++        let tx={from:repo.owner,to:first.to,data:first.data,value:'0x0'};
++        if(quote.mode==='container'){
++          if(await containerPrice(provider,repo)!==unit)refresh();
++          tx=containerCall(repo,group,unit);
++          report('simulate');
++          await simulateContainer(provider,tx,group.length,gas);
++          budget-=unit;
++        }
++        await signer(provider,repo.owner);
++        report(step);
++        hash=await rpc(provider,'eth_sendTransaction',[{...tx,chainId:'0xc4',gas:quantity(gas),gasPrice:quantity(quote.gasPrice)}]);
++        if(!txHash.test(hash))unconfirmed();
++        pending.set(repo.container,{to:tx.to,hash});
++        report(step);
++        await receipt(provider,repo,hash,tx.to,true);
++      }
++      budget-=gas*quote.gasPrice;
++      for(const item of group){
++        if(item.step==='pack')expected.chunks++;
++        if(item.step==='index')expected.index=target.index;
++        if(item.step==='ref')expected.head=target.head;
++        if(item.step==='head')expected.pointer=repo.branch;
++      }
++      approved++;done+=group.length;
+       report(step);
+     }
+     report('verify');
+@@ -347,3 +485,4 @@ export async function publishRepo(repo,pack,provider,quote,onProgress=()=>{}){
+     writing.delete(repo.container);
+   }
+ }
++
+diff --git a/public/tapegit.css b/public/tapegit.css
+index e62ce0ffe47f5cdeea4e3a927f770b1486bc1446..43e491fd05982c8e17d5a25038085c17dab8ba77 100644
+--- a/public/tapegit.css
++++ b/public/tapegit.css
+@@ -53,15 +53,22 @@
+ #workspace-view [data-to-tapegit] .tg-list small { font-size:12px; flex-shrink:0; text-align:end; max-width:55%; }
+ #workspace-view [data-to-tapegit] .tg-section { border-top:1px solid var(--ui-line); margin-top:20px; padding-top:20px; }
+ #workspace-view [data-to-tapegit] .tg-section p { margin-top:8px; }
++#workspace-view [data-to-tapegit] .tg-section bdi { white-space:nowrap; }
+ #workspace-view [data-to-tapegit] .tg-section .tg-help { display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:13px; margin-top:22px; }
+ #workspace-view [data-to-tapegit] .tg-section .tg-row + .tg-row { align-items:flex-end; margin-top:12px; }
+ #workspace-view [data-to-tapegit] label { display:block; font-weight:550; margin-block:14px 0; flex:1 1 200px; color:var(--ui-copy); }
+ #workspace-view [data-to-tapegit] :is(input:not([type]),select) { display:block; margin-top:6px; background:var(--ui-surface); color:var(--ui-ink); border:1px solid var(--ui-line); border-radius:9px; padding:10px 12px; min-height:44px; width:100%; box-shadow:none; }
+ #workspace-view [data-to-tapegit] select { flex:1 1 150px; }
++#workspace-view [data-to-tapegit] .tg-modes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,174px),1fr)); gap:10px; margin-top:16px; }
++#workspace-view [data-to-tapegit] .tg-modes button { display:grid; grid-template-columns:1fr auto; gap:4px 8px; padding:12px 14px; border:1px solid var(--ui-line); border-radius:12px; background:var(--ui-surface); color:var(--ui-ink); text-align:start; cursor:pointer; }
++#workspace-view [data-to-tapegit] .tg-modes button:hover { border-color:var(--ui-accent); }
++#workspace-view [data-to-tapegit] .tg-modes [aria-pressed=true] { border-color:var(--ui-accent); box-shadow:inset 0 0 0 1px var(--ui-accent); background:var(--tg-tint); color:var(--ui-accent); }
++#workspace-view [data-to-tapegit] .tg-modes span { font-weight:650; }
++#workspace-view [data-to-tapegit] .tg-modes small { grid-column:1/-1; font-size:13px; color:var(--tg-muted); overflow-wrap:anywhere; }
+ #workspace-view [data-to-tapegit] dl { display:grid; gap:9px; margin-top:14px; padding:16px; background:var(--ui-soft); border-radius:12px; }
+ #workspace-view [data-to-tapegit] dl div { flex-wrap:wrap; gap:4px 12px; }
+ #workspace-view [data-to-tapegit] dt { color:var(--ui-copy); }
+-#workspace-view [data-to-tapegit] dd { font-weight:650; font-variant-numeric:tabular-nums; }
++#workspace-view [data-to-tapegit] dd { overflow-wrap:anywhere; font-weight:650; font-variant-numeric:tabular-nums; }
+ #workspace-view [data-to-tapegit] dl div:first-child dd { color:var(--ui-accent); }
+ #workspace-view [data-to-tapegit] label.tg-consent { display:flex; gap:10px; align-items:flex-start; padding-block:6px; cursor:pointer; }
+ #workspace-view [data-to-tapegit] .tg-consent input { width:18px; height:18px; margin-top:2px; flex:none; accent-color:var(--ui-primary); }

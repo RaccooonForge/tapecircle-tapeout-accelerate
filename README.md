@@ -25,6 +25,12 @@ TapeCircle 是面向 X Layer 社区的聊天、社区运营和链上工具平台
 
 计划对群主和商家提供运营工具订阅，优先验证会员规则管理、活动分发和小店管理。普通成员可以使用基础聊天和公开浏览。订阅收入是待验证的商业计划。
 
+## V288 · TapeGit 合并确认
+
+发布前可以看到写入操作数、预计确认次数和费用。钱包在 X Layer 支持合并时，默认使用「钱包合并」，同一批的 6 项操作可以一次确认。大项目可能分成多批。
+
+钱包不支持合并时，默认逐笔确认。若容器支持批量调用，也可手动选择「容器合并」。这种方式每批另收合并费，发布前会显示合并费和预计总费用。所有方式都需要网络费，实际金额以钱包提示为准。中途取消后，保留原页面，点「检查进度与费用」即可核对剩余操作。
+
 ## V287 · 在浏览器里发布代码
 
 [TapeGit 简易版](https://tapecircle.space/tapeout?section=tapegit)支持在浏览器里选择文件夹、ZIP 或文件，本地检查后预览变更和网络费。更新时只提交有变化的文件，保留其他文件。请自行复核敏感信息，链上发布的内容会永久公开。
@@ -35,7 +41,7 @@ TapeCircle 是面向 X Layer 社区的聊天、社区运营和链上工具平台
 
 下载并解压 `TapeCircle-Accelerate-Source.zip`，切换到其中的 `TapeCircle` 目录。需要 Python 3.11 或以上。
 
-从原始源码包构建时，先应用 [V286 界面和视频补丁](./TapeCircle-V286-UI-YouTape.patch)，再应用 [V287 TapeGit 补丁](./TapeCircle-V287-TapeGit.patch)，最后重新构建前端。已有 V286 源码只需应用 V287。具体命令见补丁开头。
+从原始源码包构建时，依次应用 [V286 界面和视频补丁](./TapeCircle-V286-UI-YouTape.patch)、[V287 TapeGit 补丁](./TapeCircle-V287-TapeGit.patch) 和 [V288 合并确认补丁](./TapeCircle-V288-TapeGit.patch)，再按 V287 补丁开头的步骤构建前端。已构建过 V287 的用户只需应用 V288 补丁。
 
 ```sh
 python -m pip install -r requirements-wallet.txt -r requirements-auth.txt -r requirements-media.txt
