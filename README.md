@@ -25,11 +25,17 @@ TapeCircle 是面向 X Layer 社区的聊天、社区运营和链上工具平台
 
 计划对群主和商家提供运营工具订阅，优先验证会员规则管理、活动分发和小店管理。普通成员可以使用基础聊天和公开浏览。订阅收入是待验证的商业计划。
 
+## V287 · 在浏览器里发布代码
+
+[TapeGit 简易版](https://tapecircle.space/tapeout?section=tapegit)支持在浏览器里选择文件夹、ZIP 或文件，本地检查后预览变更和网络费。更新时只提交有变化的文件，保留其他文件。请自行复核敏感信息，链上发布的内容会永久公开。
+
+本次也修复了公开版在登录后加载配置时可能出现的错误。
+
 ## 运行评审源码
 
-[V286 增量补丁](./TapeCircle-V286-UI-YouTape.patch)包含界面更新和 YouTape 首帧封面。下载补丁后，按文件开头的步骤在解压后的源码上应用并构建。
+下载并解压 `TapeCircle-Accelerate-Source.zip`，切换到其中的 `TapeCircle` 目录。需要 Python 3.11 或以上。
 
-下载并解压 `TapeCircle-Accelerate-Source.zip`，切换到其中的 `TapeCircle` 目录。需要 Python 3.11 或以上。构建后的网页资源包含在源码包中。
+从原始源码包构建时，先应用 [V286 界面和视频补丁](./TapeCircle-V286-UI-YouTape.patch)，再应用 [V287 TapeGit 补丁](./TapeCircle-V287-TapeGit.patch)，最后重新构建前端。已有 V286 源码只需应用 V287。具体命令见补丁开头。
 
 ```sh
 python -m pip install -r requirements-wallet.txt -r requirements-auth.txt -r requirements-media.txt

@@ -1,0 +1,1523 @@
+TapeCircle V287 | 在 TapeOut 里发布到 TapeGit
+
+基于 RaccooonForge/tapecircle-tapeout-accelerate 的 V286 公开源码。
+先解压 TapeCircle-Accelerate-Source.zip，再应用 TapeCircle-V286-UI-YouTape.patch。
+已有 V286 源码的用户直接应用本补丁即可，无需重复应用 V286。
+同时清除公开版遗留的无效配置判断，修复登录后读取仓库前的初始化错误。
+
+将补丁放在 TapeCircle 目录旁边，在该目录内运行以下命令。
+需要 Git、Node.js 24 和 pnpm 11.25.0。
+
+    git -c core.whitespace=cr-at-eol apply --check ../TapeCircle-V287-TapeGit.patch
+    git -c core.whitespace=cr-at-eol apply ../TapeCircle-V287-TapeGit.patch
+    cd frontend-ui
+    pnpm install --frozen-lockfile
+    node build.mjs
+    node verify.mjs
+    node update-public.mjs
+
+启动网站后打开 /tapeout?section=tapegit，可先选择文件做本地检查。
+发布到 X Layer 需要持有对应电路及已开通的容器。请核对文件和费用，逐笔确认。
+自动检查不能发现所有敏感信息，从第一笔交易起文件内容就可能永久公开。
+
+diff --git a/frontend-ui/styles/market-v285.css b/frontend-ui/styles/market-v285.css
+index c1f66c2cee5133ad7b2db142cb3cd61214a03c57..45b80ecc0b391e15a120c28634733877671398b2 100644
+--- a/frontend-ui/styles/market-v285.css
++++ b/frontend-ui/styles/market-v285.css
+@@ -33,7 +33,7 @@ body.tc-ui-v8 #workspace-view:has(.to-workspace .to-hub-nav) {
+   box-shadow: none;
+ }
+ .tc-ui-v8 .to-workspace :is(#to-hub-tools,.to-hub-nav) {
+-  grid-template-columns: repeat(11, minmax(0, 1fr));
++  grid-template-columns: repeat(12, minmax(0, 1fr));
+   padding: 6px;
+   gap: 3px;
+   margin: 18px 0 26px;
+diff --git a/production.py b/production.py
+index 07caec513bebd0040c10176605fd16a40dfec04c..444cb1b433926c2489b9d9f9ab6c8eec71a3beba 100644
+--- a/production.py
++++ b/production.py
+@@ -206,8 +206,6 @@ class ProductionStore(app.AppStore):
+                                       communityRewardContractConfigured=rewards,
+                                       continuousMinerRevenueSharing=self.community_rewards.continuous.chain.enabled)
+         result['serverSigningScope']='public-packet-eligibility-and-restricted-gas' if packet_enabled else 'disabled'
+-        if platform:
+-            result['serverSigningScope']='session-unlocked-validated-platform-preparations-and-packet-relay'
+         result['liveSettlementVerified']=False
+         return result
+ 
+diff --git a/public/tapegit-center.mjs b/public/tapegit-center.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6455529fef9d09fd2ce93349be1bd94447dea07
+--- /dev/null
++++ b/public/tapegit-center.mjs
+@@ -0,0 +1,269 @@
++// All project contents stay in this view's memory until the owner chooses to publish.
++import {readProject} from './tapegit-files.mjs';
++import {buildPack,readHead} from './tapegit-pack.mjs';
++import {inspectRepo,quoteUpload,publishRepo} from './tapegit-chain.mjs';
++
++const views=new WeakMap();
++const tr=(zh,en)=>document.documentElement.lang?.toLowerCase().startsWith('en')?en:zh;
++const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
++const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':(n/1048576).toFixed(2)+' MiB';
++const okb=n=>`${n/10n**18n}.${(n%10n**18n).toString().padStart(18,'0').replace(/0+$/,'')||'0'} OKB`;
++const fail=(zh,en)=>{throw Object.assign(new Error(zh),{en});};
++const short=a=>a.slice(0,8)+'…'+a.slice(-6);
++const repoURL=id=>'https://tapegit.com/repo.html?r='+encodeURIComponent(id);
++function circuitID(raw){
++  let value=raw.trim();
++  if(/^https:\/\/tapegit\.com\/repo\.html\?/i.test(value))value=new URL(value).searchParams.get('r')||'';
++  return /^(?:tape:\/\/)?([1-9]\d{0,9}\.2\.(?:0|[1-9]\d{0,9}))(?:\.tape)?\/?$/i.exec(value)?.[1]||'';
++}
++const paths={
++  folder:'M3 8V5a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v2M3 9h18a1 1 0 0 1 1 1l-2 9H4l-2-9a1 1 0 0 1 1-1Z',
++  file:'M14 2H5v20h14V7Zm0 0v6h5m-11 5h8m-8 4h5',check:'m5 12 4 4L19 6',
++  shield:'M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5Zm-4 9 3 3 5-5',
++  link:'M13 4h7v7m0-7L10 14m-1-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4',
++  wallet:'M20 7H5a2 2 0 0 1 0-4h12v4M3 5v14a2 2 0 0 0 2 2h15v-5m0-5V7m-3 4a2.5 2.5 0 0 0 0 5h5v-5Z',
++  arrow:'M4 12h16m-6-6 6 6-6 6'
++};
++const icon=id=>`<svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`;
++const button=(id,text,primary=false,disabled=false)=>`<button type="button" data-tg="${id}" class="tg-btn ${primary?'tg-primary':''}" ${disabled?'disabled':''}>${text}</button>`;
++const link=(url,title)=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${title}${icon('link')}</a>`;
++const art=`<svg class="tg-art" width="110" height="86" viewBox="0 0 110 86" aria-hidden="true" fill="none">
++ <path d="M11 69V19q0-6 6-6h24l9 9h40q6 0 6 6v41" fill="currentColor" opacity=".76"/>
++ <g transform="rotate(-7 55 31)"><rect x="24" y="9" width="63" height="55" rx="5" fill="var(--ui-raised)" stroke="currentColor"/><path d="M34 19h23m-23 7h40" stroke="currentColor" opacity=".55" stroke-linecap="round" stroke-width="3"/></g>
++ <path d="M9 40q-1-7 6-7h80q7 0 6 7l-6 31q-1 5-7 5H22q-6 0-7-5Z" fill="var(--ui-primary)"/>
++ <path d="m46 48-7 6 7 6m18-12 7 6-7 6M58 45l-6 18" stroke="#fff" stroke-linejoin="round" stroke-linecap="round" stroke-width="3.2"/></svg>`;
++
++export function unmount(host){views.get(host)?.();}
++export function mount(host,{guest=false}={}){
++  unmount(host);
++  if(!document.querySelector('link[data-tapegit-css]')){
++    const sheet=document.createElement('link');
++    sheet.rel='stylesheet'; sheet.href='/tapegit.css'; sheet.dataset.tapegitCss=''; document.head.append(sheet);
++  }
++  const lifetime=new AbortController();
++  let wallet=null,owner='',options=[],target='',manual=false,project=null,title='',autoReadme=false;
++  let plan=null,receipt='',quote=null,problem='',info='',busy='',progress='',unchanged=false;
++  let revision=0,running=false,partial=false;
++  function resetPlan(){plan=null;quote=null;partial=false;unchanged=false;problem=info=progress='';}
++  function disconnect(){
++    wallet?.removeListener?.('accountsChanged',changed);
++    wallet?.removeListener?.('chainChanged',changed);
++    wallet=null; owner=target=''; options=[];manual=false; resetPlan();
++  }
++  function changed(){
++    if(lifetime.signal.aborted)return;
++    if(receipt){disconnect();return;}
++    revision++;disconnect();
++    problem=tr('钱包或网络已切换。请重新连接并核对仓库。','Wallet or network changed. Reconnect and check your repository.');
++    render();
++  }
++  views.set(host,()=>{revision++; lifetime.abort(); disconnect();project=null; views.delete(host);});
++  const ready=()=>project?.files.size>0&&!project.blocked.length;
++  function steps(){
++    const active=receipt?3:plan||unchanged?2:ready()?1:0;
++    const rows=[
++      [tr('选择项目','Choose files'),tr('在本机检查文件，提示常见泄密风险。','Check for common secrets on this device.')],
++      [tr('选择仓库','Choose a repository'),tr('用钱包选择存放代码的位置。每片电路对应一个仓库。','Choose where to store your code. Each circuit holds one repository.')],
++      [tr('确认发布','Review and publish'),tr('核对文件与费用，在钱包确认后获取项目链接。','Check the files and fees. Approve in your wallet to get a project link.')]
++    ];
++    return `<aside><ol>${rows.map(([label,detail],i)=>`<li ${active===i?'aria-current="step"':''} class="${active>i?'tg-done':''}"><span>${active>i?icon('check'):i+1}</span><div><strong>${label}</strong><p>${detail}</p></div></li>`).join('')}</ol>
++      <div class="tg-note">${icon('shield')}<p>${tr('发布的文件会永久公开。请勿上传密码、私钥或个人资料。','Published files are permanently public. Never include passwords, private keys or personal data.')}</p></div></aside>`;
++  }
++  function picker(){
++    return `<div class="tg-drop" data-tg-drop>${art}
++      <h3>${tr('选择要发布的项目','Choose a project to publish')}</h3>
++      <p>${tr('拖入 ZIP 或文件，或从设备中选择','Drop a ZIP or files here, or choose from your device')}</p>
++      <div class="tg-actions">${button('folder',icon('folder')+tr('选择文件夹','Choose folder'),true)}${button('files',icon('file')+tr('选择 ZIP 或文件','ZIP or files'))}</div>
++      <input type="file" hidden multiple webkitdirectory data-pick="folder"><input type="file" hidden multiple data-pick="files">
++    </div><p class="tg-limits">${tr('最多 500 个文件 · 解压后不超过 8 MiB · 单次打包不超过 1 MiB','Up to 500 files · 8 MiB unpacked · 1 MiB per packed update')}</p>`;
++  }
++  function fileList(rows,label,open=false){
++    if(!rows.length)return '';
++    return `<details ${open?'open':''}><summary>${label} (${rows.length})</summary><ul class="tg-list">${rows.map(([path,hint])=>`<li><bdi>${esc(path)}</bdi><small>${esc(hint)}</small></li>`).join('')}</ul></details>`;
++  }
++  function selection(){
++    const {files,skipped,blocked,bytes,name}=project;
++    let lists='';
++    if(blocked.length)lists+=`<div class="tg-warning">${fileList(blocked.map(b=>[b.path,tr(b.reason,b.en)]),tr('发现风险，请移除后重新选择','Remove these risks and select again'),true)}</div>`;
++    if(plan){
++      const {pack,kept,generated}=plan;
++      const labels=pack.added.map(p=>[p,generated&&p==='README.md'?tr('自动生成','Generated'):tr('新增','New')]);
++      lists+=fileList(pack.changed.map(p=>[p,tr('替换同名文件','Replaces file')]),tr('将更新','Changes'),true);
++      lists+=fileList(labels,tr('将新增','Additions'),!pack.changed.length);
++      if(generated)lists+=`<p>README.md · ${esc(title.trim())}</p>`;
++      if(kept)lists+=`<p>${tr('保留原有文件','Other files preserved')} · ${kept}</p>`;
++    }else lists+=fileList(Array.from(files,([path,data])=>[path,size(data.length)]),tr('核对文件路径','Review file paths'),files.size<=4);
++    if(skipped.length)lists+=fileList(skipped.map(p=>[p,'']),tr('已跳过依赖和缓存等文件','Skipped dependencies, caches and other files'));
++    return `<div class="tg-row"><div class="tg-project">${icon('folder')}<strong><bdi>${esc(name)}</bdi></strong><span>${files.size} ${tr('个文件','files')} · ${size(bytes)}</span></div>
++      ${button('reset',tr('重新选择','Start over'))}</div>${lists}
++      ${!files.size&&!blocked.length?`<p class="tg-warning">${tr('没有可以发布的文件，请重新选择。','No files to publish. Choose another project.')}</p>`:''}`;
++  }
++  function chooseRepo(){
++    const createHelp=`<p class="tg-help">${tr('还没有仓库？','No repository yet?')} ${link('https://tapegit.com/claim.html',tr('领取电路','Claim a circuit'))} ${link('/tapeout?section=container',tr('开通容器','Open a container'))}</p>`;
++    if(!owner)return `<div class="tg-section"><h3>${tr('连接你的钱包','Connect your wallet')}</h3>
++      <p>${tr('用持有电路的钱包连接 X Layer。连接和查看费用不会扣款。','Use the wallet that owns the circuit on X Layer. Connecting and checking fees are free.')}</p>
++      <div class="tg-actions">${button('connect',icon('wallet')+tr('连接钱包','Connect wallet'),true)}</div>${createHelp}</div>`;
++    const select=options.length&&!manual;
++    return `<div class="tg-section"><div class="tg-row"><h3>${tr('发布到哪个仓库？','Where should this go?')}</h3><span title="${esc(owner)}">X Layer · ${esc(short(owner))}</span></div>
++      <div class="tg-row">${select?`<select aria-label="${tr('仓库','Repository')}" data-tg-field="target"><option value="" disabled ${!target?'selected':''}>${tr('选择仓库','Select repository')}</option>${options.map(id=>`<option ${id===target?'selected':''} value="${id}">${id}.tape</option>`).join('')}</select>`:`<label>${tr('电路编号或仓库链接','Circuit ID or repository URL')}<input data-tg-field="target" value="${esc(target)}" maxlength="210" placeholder="${tr('例如 3.2.409','Example: 3.2.409')}" autocomplete="off" spellcheck="false"></label>`}
++        ${options.length?button('manual',select?tr('手动填写','Enter ID'):tr('从列表选','Use list')):''}</div>
++      ${info?`<p>${esc(info)}</p>`:''}
++      ${autoReadme?`<label>${tr('新项目名称（选填）','New project name (optional)')}<input data-tg-field="title" maxlength="64" value="${esc(title)}" placeholder="${tr('新仓库将用它生成 README.md','Creates a README.md for new repositories')}"></label>`:''}
++      <p>${tr('同路径文件会更新，其他文件保留。单独选择的文件会放到最外层。','Matching paths are updated. Other files stay intact. Loose files go in the root folder.')}</p>
++      <div class="tg-actions">${button('estimate',tr('预览与估价','Review fees')+icon('arrow'),true)}${button('connect',tr('重新查找','Refresh'))}</div>${createHelp}</div>`;
++  }
++
++  function review(){
++    const {repo,pack}=plan;
++    const enough=quote&&quote.fee<=quote.balance;
++    return `<div class="tg-section">
++      <div class="tg-row"><h3>${repo.head?tr('更新已有项目','Update project'):tr('首次发布','First publication')}</h3>
++      ${link(repoURL(repo.circuit),repo.circuit+'.tape')}</div>
++      <p>${esc(repo.branch.slice(11))} · ${size(pack.bytes.length)} · X Layer · ${esc(short(owner))}</p>
++      ${quote?`<dl>
++        <div><dt>${tr('预计网络费上限','Estimated maximum fee')}</dt><dd>${okb(quote.fee)}</dd></div>
++        <div><dt>${tr('钱包余额','Wallet balance')}</dt><dd>${okb(quote.balance)}</dd></div>
++        <div><dt>${tr('还需钱包确认','Remaining approvals')}</dt><dd>${quote.count} ${tr('次','transactions')}</dd></div>
++      </dl>${!enough?`<p class="tg-warning">${tr('当前钱包余额不足，请补充 OKB，再刷新费用。','Not enough OKB. Add funds and refresh fees.')}</p>`:
++      quote.count?`<label class="tg-consent"><input type="checkbox" data-tg-field="agree"><span>${tr('我已检查文件，确认从第一笔交易起内容永久公开，费用以钱包为准。','I reviewed the files. Content is permanently public from the first transaction. The wallet shows actual fees.')}</span></label>`:''}`:''}
++      <div class="tg-actions">
++        ${quote&&enough?button('publish',!quote.count?tr('核对发布结果','Verify publication'):partial?tr('继续发布','Continue publishing'):tr('确认发布','Publish project'),true,!!quote.count):''}
++        ${button('refresh',partial?tr('检查进度与费用','Check progress and fees'):tr('刷新费用','Refresh fees'),!quote)}
++        ${button('back',tr('返回修改','Back'))}
++      </div></div>`;
++  }
++  function render(){
++    if(!host.isConnected||lifetime.signal.aborted)return;
++    let body;
++    if(receipt)body=`<div class="tg-success"><div>${icon('check')}</div><h3>${tr('已发布到 TapeGit','Published on TapeGit')}</h3>
++      <p>${link(receipt,esc(receipt))}</p><div class="tg-actions">${button('copy',tr('复制项目链接','Copy link'),true)}${button('reset',tr('发布其他项目','Publish another project'))}</div></div>`;
++    else if(busy)body=`<div class="tg-busy" role="status"><progress></progress><h3>${esc(busy)}</h3><p data-progress>${esc(progress)}</p></div>`;
++    else if(!project)body=picker();
++    else body=selection()+(ready()?(unchanged?`<div class="tg-section"><h3>${tr('文件没有变化，无需重复发布。','No changes to publish.')}</h3><div class="tg-actions">${link(repoURL(target),tr('查看项目','View project'))}${button('back',tr('更换仓库','Change repository'))}</div></div>`:plan?review():chooseRepo()):'');
++    host.innerHTML=`<div class="tg-header"><h2>${tr('发布到 TapeGit','Publish to TapeGit')}</h2>${link('https://tapegit.com/guide.html',tr('官方指南','Official guide'))}</div>
++      <div class="tg-layout"><div class="tg-main">${body}${problem?`<p role="alert" class="tg-warning">${esc(problem)}</p>`:''}</div>${steps()}</div>`;
++    if(problem)host.querySelector('[role="alert"]')?.scrollIntoView({block:'nearest'});
++  }
++  async function run(label,task){
++    if(running)return;
++    const token=++revision;
++    running=true;busy=label;problem=progress='';render();
++    const check=()=>{if(revision!==token||!host.isConnected||lifetime.signal.aborted)throw Error('cancelled');};
++    const provider={async request(args){check();const value=await wallet.request(args);check();return value;}};
++    try{await task(provider,check);}
++    catch(e){
++      if(revision===token){
++        problem=e?.en?tr(e.message,e.en):e?.code===4001?tr('已取消钱包请求。','Wallet request cancelled.'):tr('操作未完成，请检查网络与钱包后重试。','Check your network and wallet, then try again.');
++        if(partial&&e?.code!==4001)problem+=' '+tr('请保留本页。检查进度后可继续，已上链的内容无法撤销。','Keep this tab open and check progress to resume. Published data cannot be reversed.');
++      }
++    }finally{
++      running=false;busy='';render();
++    }
++  }
++  function select(list){
++    if(!list.length)return;
++    return run(tr('正在本机检查文件…','Checking files locally…'),async(_,check)=>{
++      resetPlan();project=null;
++      const result=await readProject(list);
++      check();project=result;
++      autoReadme=![...result.files.keys()].some(name=>/^readme(?:[.][^/]+)?$/i.test(name));
++      title='';
++    });
++  }
++  async function connect(_,check){
++    disconnect();
++    const w=[window.ethereum,window.okxwallet?.ethereum,window.okxwallet].find(a=>a?.request);
++    if(!w)fail('未检测到钱包。请启用浏览器钱包，或用钱包内置浏览器打开本页。','Enable your browser wallet or open this page in your wallet browser.');
++    await w.request({method:'eth_requestAccounts'});check();
++    if(BigInt(await w.request({method:'eth_chainId'}))!==196n){
++      check();
++      await w.request({method:'wallet_switchEthereumChain',params:[{chainId:'0xc4'}]});
++    }
++    check();
++    const account=(await w.request({method:'eth_accounts'}))?.[0]?.toLowerCase();
++    check();
++    if(!/^0x[a-f0-9]{40}$/.test(account))fail('请在钱包中选择账号。','Select an account in your wallet.');
++    wallet=w;owner=account;
++    w.on?.('accountsChanged',changed);w.on?.('chainChanged',changed);
++    if(!guest){
++      const data=await Promise.race([
++        window.TapeCircle.api('GET','/community/short-videos/containers?wallet='+account).catch(()=>null),
++        new Promise(resolve=>setTimeout(()=>resolve(null),6500))
++      ]);
++      check();
++      options=[...new Set((data?.items||[]).filter(row=>row.wallet?.toLowerCase()===account).map(row=>circuitID(row.name)).filter(Boolean))];
++      if(options.length===1)target=options[0];
++      if(!options.length)info=tr('未自动找到已开通的仓库。可手动填写完整编号。','No open repository found automatically. Enter the full ID.');
++    }else info=tr('已有电路可直接填写编号。登录 TapeCircle 后，连接钱包可自动查找。','Enter your circuit ID here. Sign in to TapeCircle to look up repositories automatically.');
++  }
++  async function estimate(provider,check){
++    const id=circuitID(target);
++    if(!id)fail('请填写电路编号，例如 3.2.409。','Enter a circuit ID such as 3.2.409.');
++    target=id;
++    const repo=await inspectRepo({circuit:id,owner,provider});
++    if(!repo.opened)fail('还没有开通容器。请先开通，之后再检查仓库。','Open your container first, then check the repository again.');
++    const base=repo.head?await readHead(repo.packs,repo.head):null;
++    check();
++    const files=new Map(project.files);
++    const generated=!base&&autoReadme&&!!title.trim();
++    if(generated){
++      if(!/^[\p{L}\p{N} _.-]{1,64}$/u.test(title.trim()))fail('项目名称只可包含文字、数字、空格、点、横线和下划线。','Use letters, numbers, spaces, periods, hyphens and underscores in the project name.');
++      const extra=await readProject([new File([title.trim()],'README.md')]);
++      if(extra.blocked.length||!extra.files.size)fail('请检查项目名称，避免包含敏感信息。','Check the project name for sensitive information.');
++      files.set('README.md',new TextEncoder().encode('# '+title.trim()+'\n'));
++    }
++    const pack=await buildPack(files,base,repo.head?'Update project':'Initial commit');
++    check();
++    if(!pack){unchanged=true;return;}
++    plan={repo,pack,generated,kept:(base?.files.size||0)-pack.changed.length};
++    await refresh(provider,check);
++  }
++  async function refresh(provider,check){
++    quote=null;
++    const next=await quoteUpload(plan.repo,plan.pack,provider);check();quote=next;
++  }
++  async function publish(provider,check){
++    const submitted=quote;
++    quote=null; partial=true;
++    const {repo,pack}=plan;
++    await publishRepo(repo,pack,provider,submitted,({done,total,hash,step})=>{
++      check();
++      const label=step==='verify'||done===total?tr('正在核对仓库','Verifying the repository'):
++        hash?tr('等待链上确认','Waiting for confirmation'):tr('请在钱包中核对交易','Review the request in your wallet');
++      host.querySelector('[data-progress]').textContent=`${label} · ${done} / ${total}`;
++    });
++    check();receipt=repoURL(repo.circuit);project=null;resetPlan();
++  }
++  const listen=(type,fn)=>host.addEventListener(type,fn,{signal:lifetime.signal});
++  listen('click',e=>{
++    const action=e.target.closest('button[data-tg]')?.dataset.tg;
++    if(!action||running)return;
++    if(action==='files'||action==='folder'){host.querySelector(`[data-pick="${action}"]`).click();return;}
++    if(action==='reset'){if(receipt)disconnect();project=null;receipt='';title='';resetPlan();render();}
++    if(action==='manual'){manual=!manual;target=manual?'':options[0];problem='';render();}
++    if(action==='back'){resetPlan();render();}
++    if(action==='connect'&&ready())void run(tr('连接钱包，查找仓库…','Connecting and finding repositories…'),connect);
++    if(action==='estimate'&&ready()&&owner)void run(tr('正在对比文件并估算费用…','Comparing files and checking fees…'),estimate);
++    if(action==='refresh'&&plan)void run(tr('正在核对进度和费用…','Checking progress and fees…'),refresh);
++    if(action==='publish'&&quote&&quote.balance>=quote.fee&&(!quote.count||host.querySelector('[data-tg-field="agree"]')?.checked))
++      void run(tr('正在发布，请保留本页','Publishing. Keep this tab open.'),publish);
++    if(action==='copy'&&receipt)Promise.resolve().then(()=>navigator.clipboard.writeText(receipt)).then(()=>{e.target.textContent=tr('已复制','Copied');}).catch(()=>{problem=tr('请长按链接复制。','Copy the link manually.');render();});
++  });
++  listen('input',({target:el})=>{
++    if(el.dataset.tgField==='target')target=el.value;
++    if(el.dataset.tgField==='title')title=el.value;
++    if(el.dataset.tgField==='agree')host.querySelector('[data-tg="publish"]').disabled=!el.checked;
++  });
++  listen('change',({target:el})=>{if(el.dataset.pick&&el.files.length)void select(Array.from(el.files));});
++  listen('dragover',e=>{if(e.target.closest('[data-tg-drop]')){e.preventDefault();e.target.closest('[data-tg-drop]').classList.add('tg-hover');}});
++  listen('dragleave',e=>{if(!e.relatedTarget?.closest?.('[data-tg-drop]'))host.querySelector('[data-tg-drop]')?.classList.remove('tg-hover');});
++  listen('drop',e=>{
++    e.preventDefault();
++    if(!e.target.closest('[data-tg-drop]')||running)return;
++    if(Array.from(e.dataTransfer.items).some(i=>i.webkitGetAsEntry?.()?.isDirectory)){
++      problem=tr('拖放文件夹时，请改用「选择文件夹」。','Use “Choose folder” to import a directory.');render();return;
++    }
++    void select(Array.from(e.dataTransfer.files));
++  });
++  render();
++}
+diff --git a/public/tapegit-chain.mjs b/public/tapegit-chain.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..75cd847765fb61dfc1dc99caf245ca039a3d6d68
+--- /dev/null
++++ b/public/tapegit-chain.mjs
+@@ -0,0 +1,349 @@
++// TapeGit / X Layer. Every write is a separate wallet confirmation by the
++// circuit holder. No operator, signing key or raw transaction enters this page.
++const FACTORY='0x1f09daefa827f02cbb40967cc91b259763760761';
++const OPENER='0x536add8f30f03b69f6fbf29d425a816a0dc50106';
++const SITE='0xd6efb7adcc9c83dc4924ad56f6a8e4e969b9adb6';
++const REFS='0x29a46c3c3a29065551e6ae7fc3070fc600db9adb';
++const INDEX='objects/info/packs', PACK='objects/pack/', MIME='application/x-git-packed-objects';
++const CHUNK=24000, MAX_PACK=1048576, MAX_READ=24*1024*1024, MAX_FILES=128;
++const hex40=/^[a-f0-9]{40}$/, packName=/^pack-[0-9a-f]{40}\.pack$/, txHash=/^0x[a-fA-F0-9]{64}$/;
++const lower=s=>String(s??'').toLowerCase();
++const address=s=>/^0x[0-9a-f]{40}$/.test(s)&&!/^0x0+$/.test(s);
++const equal=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
++const enc=new TextEncoder(), dec=new TextDecoder('utf-8',{fatal:true});
++const fail=(message,en,code)=>{throw Object.assign(Error(message),{en,code});};
++const invalid=()=>fail('仓库数据不完整或格式不支持，请用 TapeGit 检查后重试。','The repository is incomplete or unsupported. Check it in TapeGit before retrying.');
++const stale=()=>fail('仓库已变更，请重新读取后再发布。','The repository changed. Reload it before publishing.');
++const denied=()=>fail('请连接持有该电路的钱包，确认持有人和写入权限。','Connect the wallet that owns this circuit and check write access.');
++const funds=()=>fail('钱包中的 OKB 不足以支付网络费。','Not enough OKB in this wallet for network fees.');
++const tooBig=()=>fail('仓库较大，请使用 TapeGit 电脑工具继续。','This repository is too large for the browser. Use the TapeGit desktop tool.');
++const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
++
++async function rpc(provider,method,params=[]){
++  let timer;
++  try {
++    const req=provider.request({method,params});
++    if(method==='eth_sendTransaction')return await req;
++    return await Promise.race([req,new Promise((_,reject)=>{timer=setTimeout(reject,30000);})]);
++  } catch(error) {
++    if(error?.en)throw error;
++    if(Number(error?.code)===4001||/denied by user|user (rejected|denied)/i.test(error?.message))
++      fail('钱包确认已取消。已写入的内容仍在链上，可重新核对后继续。','Wallet request cancelled. Confirmed data stays on-chain. Review and resume.',4001);
++    if(/insufficient funds|insufficient balance/i.test(error?.message))funds();
++    if(method==='eth_sendTransaction')fail('交易提交结果未知，请先核对钱包记录，再重新检查进度。','Transaction status unknown. Check wallet activity before retrying.');
++    fail('无法读取 X Layer，请检查网络或钱包连接后重试。','Cannot read X Layer. Check your network and wallet connection.');
++  } finally {clearTimeout(timer);}
++}
++async function network(provider){
++  if(Number(await rpc(provider,'eth_chainId'))!==196)fail('请将钱包切换到 X Layer 网络。','Switch your wallet to X Layer.');
++}
++async function signer(provider,owner){
++  const accounts=await rpc(provider,'eth_accounts');
++  if(!Array.isArray(accounts)||lower(accounts[0])!==owner)denied();
++  await network(provider);
++}
++
++// A fixed subset of the registry and Git refs ABIs. Dynamic input is always
++// bytes/string. Malformed calls must never look like an empty repository.
++const word=n=>BigInt(n).toString(16).padStart(64,'0');
++const quantity=n=>'0x'+n.toString(16);
++const asWord=addr=>addr.slice(2).padStart(64,'0');
++const gitWord=sha=>(sha||'').padEnd(64,'0'); // TapeGit left-aligns 20-byte object IDs.
++const bytesHex=bytes=>Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');
++function encode(selector,...args){
++  let body='',tail='';
++  for(const arg of args){
++    if(typeof arg==='string'){
++      if(!/^[\da-f]{64}$/.test(arg))invalid();
++      body+=arg;
++    }else{
++      body+=word(args.length*32+tail.length/2);
++      tail+=word(arg.length)+bytesHex(arg).padEnd(Math.ceil(arg.length/32)*64,'0');
++    }
++  }
++  return '0x'+selector+body+tail;
++}
++async function call(provider,to,selector,...args){
++  const raw=await rpc(provider,'eth_call',[{to,data:encode(selector,...args)},'latest']);
++  if(typeof raw!=='string'||raw.length<66||(raw.length-2)%64||!/^0x[a-fA-F0-9]+$/.test(raw))invalid();
++  return raw.slice(2).toLowerCase();
++}
++function field(raw,offset=0){
++  if(!Number.isSafeInteger(offset)||offset<0||offset*2+64>raw.length)invalid();
++  return raw.slice(offset*2,offset*2+64);
++}
++function uint(raw,offset=0,limit=Number.MAX_SAFE_INTEGER){
++  const n=Number('0x'+field(raw,offset));
++  if(!Number.isSafeInteger(n)||n>limit)invalid();
++  return n;
++}
++function bytes(raw,offset,limit){
++  const len=uint(raw,offset,limit),start=offset*2+64;
++  if(start+len*2>raw.length)invalid();
++  const b=new Uint8Array(len);
++  for(let i=0;i<len;i++)b[i]=parseInt(raw.slice(start+2*i,start+2*i+2),16);
++  return b;
++}
++function decode(buf){try{return dec.decode(buf);}catch{invalid();}}
++const stringField=(raw,offset=0)=>decode(bytes(raw,uint(raw,offset),256));
++const acct=raw=>'0x'+field(raw).slice(24);
++const sha256=async buf=>bytesHex(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)));
++async function validPack(name,b){
++  if(!packName.test(name)||!(b instanceof Uint8Array)||b.length<=32||b.length>CHUNK*350||
++     decode(b.subarray(0,4))!=='PACK'||![2,3].includes(new DataView(b.buffer,b.byteOffset).getUint32(4))||
++     bytesHex(b.subarray(-20))!==name.slice(5,45))invalid();
++  const digest=new Uint8Array(await crypto.subtle.digest('SHA-1',b.subarray(0,-20)));
++  if(!equal(digest,b.subarray(-20)))invalid();
++}
++async function resolve(provider,circuit,owner){
++  const m=/^([1-9]\d{0,9})\.2\.(0|[1-9]\d{0,9})$/.exec(circuit);
++  if(!m||Number(m[1])>0xffffffff||Number(m[2])>0xffffffff)
++    fail('请输入 X Layer 电路编号，例如 3.2.409。','Use an X Layer circuit ID such as 3.2.409.');
++  if(!address(owner))denied();
++  await network(provider);
++  const id=word(m[1]),cpu=acct(await call(provider,FACTORY,'4bc7cbbd',word(m[2])));
++  if(!address(cpu))fail('未找到此处理器，请检查电路编号。','Processor not found. Check the circuit ID.');
++  const [who,account,enabled]=await Promise.all([
++    call(provider,cpu,'6352211e',id),call(provider,OPENER,'0c1905e5',asWord(cpu),id),
++    call(provider,OPENER,'8b508494',asWord(cpu),id)
++  ]);
++  if(acct(who)!==owner)denied();
++  const container=acct(account), opened=uint(enabled,0,1)===1;
++  if(opened&&!address(container))invalid();
++  return {circuit,owner,container,opened,cpu};
++}
++async function rights(provider,repo){
++  const [holder,editor]=await Promise.all([
++    call(provider,repo.cpu,'6352211e',word(repo.circuit.split('.')[0])),
++    call(provider,SITE,'bcfe519c',asWord(repo.container),asWord(repo.owner))
++  ]);
++  if(acct(holder)!==repo.owner||uint(editor,0,1)!==1)denied();
++}
++async function refs(provider,c){
++  const [headRaw,list]=await Promise.all([call(provider,REFS,'bda4fec5',c),call(provider,REFS,'37c82dec',c,word(0),word(201))]);
++  const pointer=stringField(headRaw),names=uint(list),values=uint(list,32),n=uint(list,names,201);
++  if(n>200)tooBig();
++  if(n!==uint(list,values))invalid();
++  const branch=pointer||'refs/heads/main';
++  if(!/^refs\/heads\/[^\s~^:?*\[\\\x00-\x1f\x7f]+$/.test(branch)||branch.includes('..')||branch.endsWith('/')||branch.includes('//'))invalid();
++  if(!pointer&&n>1)invalid();
++  let head=null;
++  for(let i=0;i<n;i++){
++    const offset=names+32+uint(list,names+32+i*32);
++    if(decode(bytes(list,offset,256))!==branch)continue;
++    const id=field(list,values+32+i*32);
++    if(head||/^0{40}/.test(id)||!id.endsWith('0'.repeat(24)))invalid();
++    head=id.slice(0,40);
++  }
++  if((n||pointer)&&!head)invalid();
++  return {branch,head,pointer};
++}
++async function info(provider,c,path){
++  const raw=await call(provider,SITE,'6c609107',c,enc.encode(path));
++  const size=uint(raw),chunks=uint(raw,128);
++  if(size>350*CHUNK||chunks>350)tooBig();
++  const sha=field(raw,64),type=stringField(raw,32);
++  if(!chunks&&(size||type||!/^0+$/.test(sha)))invalid();
++  return {size,chunks,sha,type};
++}
++async function readBytes(provider,c,path,meta,partial=false){
++  const raw=await call(provider,SITE,'ccaa7afb',c,enc.encode(path));
++  const data=bytes(raw,uint(raw),meta.size);
++  if(data.length!==meta.size||(!partial&&await sha256(data)!==meta.sha))invalid();
++  return data;
++}
++async function readIndex(provider,c){
++  const m=await info(provider,c,INDEX);
++  if(!m.chunks)return '';
++  if(m.chunks!==1||m.type!=='text/plain'||!m.size||m.size>CHUNK)invalid();
++  const index=decode(await readBytes(provider,c,INDEX,m));
++  if(!index.endsWith('\n')||!/^(\x50 pack-[0-9a-f]{40}\.pack\n)+$/.test(index))invalid();
++  if(index.length/53>MAX_FILES)tooBig();
++  return index;
++}
++async function loadObjects(provider,c,index){
++  const names=[...new Set(index.trimEnd().split('\n').filter(Boolean).map(line=>line.slice(2)))];
++  let total=0;
++  const packs=[];
++  for(let start=0;start<names.length;start+=3){
++    const batch=await Promise.all(names.slice(start,start+3).map(async name=>{
++      const path=PACK+name,m=await info(provider,c,path);
++      total+=m.size;
++      if(total>MAX_READ)tooBig();
++      if(!m.chunks||m.type!==MIME)invalid();
++      const b=await readBytes(provider,c,path,m);
++      await validPack(name,b);
++      return b;
++    }));
++    packs.push(...batch);
++  }
++  return packs;
++}
++
++const snapshots=new WeakSet();
++export async function inspectRepo({circuit,owner,provider,loadPacks=true}){
++  const site=await resolve(provider,circuit,lower(owner));
++  const c=asWord(site.container);
++  let state={branch:'refs/heads/main',head:null,pointer:''},index='',packs=[];
++  if(site.opened){
++    [state,index]=await Promise.all([refs(provider,c),readIndex(provider,c),rights(provider,site)]);
++    if(state.head&&!index)invalid();
++    if(loadPacks&&state.head)packs=await loadObjects(provider,c,index);
++  }
++  await network(provider);
++  const repo=Object.freeze({...site,...state,index,packs,loaded:loadPacks});
++  snapshots.add(repo);
++  return repo;
++}
++
++// TapeGit helper's upper gas allowance for a chunk (contract deployment + registry).
++const chunkGas=(len,pathLen)=>BigInt(21000+16*(len+32*8+pathLen)+32000+200*(len+1)+6*Math.ceil(len/32)+650000+900*pathLen);
++const quotes=new WeakMap(), writing=new Set(), pending=new Map();
++const refresh=()=>fail('请重新核对上传进度和网络费。','Review upload progress and network fees again.');
++const busy=()=>fail('此仓库正在发布，请等待当前操作完成。','This repository is already being published. Wait for it to finish.');
++const unconfirmed=()=>fail('尚未查到交易结果，请先检查钱包记录，稍后再核对进度。','Transaction unconfirmed. Check the wallet history and review progress later.');
++const num=hex=>{
++  if(typeof hex!=='string'||!/^0x[0-9a-f]{1,64}$/i.test(hex))invalid();
++  return BigInt(hex);
++};
++
++async function receipt(provider,repo,hash,to,poll){
++  const deadline=Date.now()+120000;
++  for(;;){
++    const r=await rpc(provider,'eth_getTransactionReceipt',[hash]);
++    if(r){
++      if(lower(r.transactionHash)!==lower(hash)||lower(r.to)!==to||lower(r.from)!==repo.owner||r.blockNumber==null)unconfirmed();
++      const status=num(r.status);
++      pending.delete(repo.container);
++      if(status!==1n)fail('交易执行失败，请查看钱包记录后重新核对。','Transaction failed. Check wallet activity and review before retrying.');
++      return;
++    }
++    if(!poll||Date.now()>deadline)unconfirmed();
++    await wait(1200);
++  }
++}
++
++// The confirmed byte prefix, index and remote branch determine the next step.
++// Always re-read them after a rejection or timeout, never re-submit blindly.
++async function observe(provider,repo,target,checkContent){
++  const {c,path,sha,bytes}=target;
++  const [state,index,m]=await Promise.all([
++    refs(provider,c),readIndex(provider,c),info(provider,c,path),rights(provider,repo)
++  ]);
++  if(state.branch!==repo.branch||![repo.head,target.head].includes(state.head)||
++     ![repo.index,target.index].includes(index))stale();
++  if(state.pointer!==repo.pointer&&!(state.pointer===repo.branch&&state.head===target.head))stale();
++  if(m.chunks){
++    if(m.type!==MIME||m.sha!==sha||m.chunks>target.total||m.size!==Math.min(m.chunks*CHUNK,bytes.length))stale();
++    if(checkContent){
++      const data=await readBytes(provider,c,path,m,m.chunks<target.total);
++      if(!equal(bytes.subarray(0,m.size),data))stale();
++    }
++  }
++  if(index===target.index&&m.chunks!==target.total)invalid();
++  if(state.head===target.head&&index!==target.index)invalid();
++  return {...state,index,chunks:m.chunks};
++}
++
++async function prepare(provider,repo,pack){
++  if(!snapshots.has(repo)||!repo.opened||(!repo.loaded&&repo.head))refresh();
++  await signer(provider,repo.owner);
++  const p=pending.get(repo.container);
++  if(p)await receipt(provider,repo,p.hash,p.to,false);
++  const {head,packName:name}=pack;
++  if(!hex40.test(head)||/^0+$/.test(head)||!(pack.bytes instanceof Uint8Array))invalid();
++  if(pack.bytes.length>MAX_PACK)tooBig();
++  const bytes=new Uint8Array(pack.bytes);
++  await validPack(name,bytes);
++  const line='P '+name+'\n', index=repo.index.includes(line)?repo.index:repo.index+line;
++  if(index.length>MAX_FILES*53)tooBig();
++  if(!repo.head&&repo.index&&repo.index!==line)invalid();
++  const target={c:asWord(repo.container),path:PACK+name,head,bytes,sha:await sha256(bytes),total:Math.ceil(bytes.length/CHUNK),index};
++  const before=await observe(provider,repo,target,true);
++  const {c,path,sha}=target,steps=[];
++  for(let i=before.chunks;i<target.total;i++){
++    const data=bytes.subarray(i*CHUNK,(i+1)*CHUNK);
++    steps.push({step:'pack',to:SITE,gas:chunkGas(data.length,path.length),
++      data:i===0?encode('fab2ed82',c,enc.encode(path),enc.encode(MIME),sha,data)
++                :encode('e2b51347',c,enc.encode(path),word(i),data)});
++  }
++  if(before.index!==index){
++    const data=enc.encode(index);
++    steps.push({step:'index',to:SITE,gas:chunkGas(data.length,INDEX.length),
++      data:encode('fab2ed82',c,enc.encode(INDEX),enc.encode('text/plain'),await sha256(data),data)});
++  }
++  if(before.head!==head)steps.push({step:'ref',to:REFS,gas:450000n,
++    data:encode('64c6c05d',c,enc.encode(repo.branch),gitWord(repo.head),gitWord(head))});
++  if(!before.pointer)steps.push({step:'head',to:REFS,gas:250000n,data:encode('10464750',c,enc.encode(repo.branch))});
++  return {before,target,steps};
++}
++export async function quoteUpload(repo,pack,provider){
++  if(writing.has(repo?.container))busy();
++  const plan=await prepare(provider,repo,pack);
++  const [price,balance]=await Promise.all([rpc(provider,'eth_gasPrice'),rpc(provider,'eth_getBalance',[repo.owner,'latest'])]);
++  const gasPrice=num(price);
++  if(gasPrice===0n)refresh();
++  const fee=plan.steps.reduce((sum,s)=>sum+s.gas,0n)*gasPrice;
++  const q=Object.freeze({fee,count:plan.steps.length,balance:num(balance),gasPrice});
++  quotes.set(q,{repo,...plan});
++  return q;
++}
++
++async function checkProgress(provider,repo,target,expected,checkContent){
++  // Wallet RPCs can route the next read to a node one block behind the receipt.
++  for(let attempt=0;attempt<3;attempt++){
++    try{
++      const actual=await observe(provider,repo,target,checkContent);
++      if(['chunks','head','pointer','index'].some(k=>expected[k]!==actual[k]))stale();
++      return;
++    }catch(error){
++      if(attempt===2||error.code===4001)throw error;
++      await wait(350*(attempt+1));
++    }
++  }
++}
++
++export async function publishRepo(repo,pack,provider,quote,onProgress=()=>{}){
++  const plan=quotes.get(quote);
++  if(!plan||plan.repo!==repo||plan.target.head!==pack.head||plan.target.path!==PACK+pack.packName||
++    !(pack.bytes instanceof Uint8Array)||!equal(plan.target.bytes,pack.bytes))refresh();
++  if(writing.has(repo.container))busy();
++  const {before,target,steps}=plan,total=steps.length,expected={...before};
++  let done=0,hash='';
++  const report=step=>onProgress({step,done,total,hash});
++  writing.add(repo.container);
++  quotes.delete(quote);
++  try{
++    if(pending.has(repo.container))refresh();
++    await signer(provider,repo.owner);
++    if(total){
++      const [price,balance]=await Promise.all([rpc(provider,'eth_gasPrice'),rpc(provider,'eth_getBalance',[repo.owner,'latest'])]);
++      if(num(price)>quote.gasPrice)refresh();
++      if(num(balance)<quote.fee)funds();
++    }
++    for(const {to,gas,data,step} of steps){
++      await checkProgress(provider,repo,target,expected,done===0||step==='index');
++      await signer(provider,repo.owner);
++      hash='';
++      report(step);
++      hash=await rpc(provider,'eth_sendTransaction',[{from:repo.owner,to,data,value:'0x0',chainId:'0xc4',
++        gas:quantity(gas),gasPrice:quantity(quote.gasPrice)}]);
++      if(!txHash.test(hash))unconfirmed();
++      pending.set(repo.container,{to,hash});
++      report(step);
++      await receipt(provider,repo,hash,to,true);
++      if(step==='pack')expected.chunks++;
++      if(step==='index')expected.index=target.index;
++      if(step==='ref')expected.head=target.head;
++      if(step==='head')expected.pointer=repo.branch;
++      done++;
++      report(step);
++    }
++    report('verify');
++    await network(provider);
++    await checkProgress(provider,repo,target,expected,true);
++    return {head:target.head,branch:repo.branch,hash,count:done};
++  }finally{
++    writing.delete(repo.container);
++  }
++}
+diff --git a/public/tapegit-files.mjs b/public/tapegit-files.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5336b02a50b97e84fb0d91b5452a3b69c3c0b413
+--- /dev/null
++++ b/public/tapegit-files.mjs
+@@ -0,0 +1,266 @@
++// Client-side only. Never return credential values or snippets, even in errors.
++const MAX_FILES = 500;
++const MAX_BYTES = 8 * 1024 * 1024;
++const MAX_ENTRIES = 16384; // Includes directories and discarded dependency files.
++const MAX_ARCHIVE = 12 * 1024 * 1024;
++const utf8 = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
++const encoder = new TextEncoder();
++const fail = (zh, en) => { throw Object.assign(new Error(zh), {en}); };
++const invalidZip = () => fail('ZIP 文件损坏或格式不支持，请重新压缩。', 'Invalid or unsupported ZIP. Recreate the archive.');
++const badPath = () => fail('文件路径不安全或过长，请检查文件名和目录。', 'Unsafe or overly long project path. Check file and folder names.');
++const duplicate = () => fail('文件或目录重名，请检查大小写和重复路径。', 'Duplicate or conflicting file paths. Check spelling and case.');
++const tooLarge = () => fail('项目最多 500 个文件，解压后合计不超过 8 MiB。', 'Choose up to 500 files and 8 MiB of uncompressed source.');
++const tooMany = () => fail('目录条目过多，请先移除依赖和缓存目录。', 'Too many entries. Remove dependency and cache directories first.');
++
++const ignoredDirs = new Set([
++  '.git','.hg','.svn','.idea','.vs','.next','.nuxt','.turbo','.gradle','.cache','.parcel-cache',
++  'node_modules','dist','build','out','target','coverage','__pycache__','.pytest_cache','.mypy_cache',
++  '.venv','venv','pods','deriveddata','.terraform','__macosx'
++]);
++const junk = /^(?:\.ds_store|thumbs\.db|desktop\.ini|\.git|\.tapegitallow|\._.*)$|\.(?:py[co]|o|obj|class|tsbuildinfo)$/i;
++const privateDir = /^(?:\.ssh|\.aws|\.gnupg|\.kube|\.azure|\.docker|\.tapegit|\.secrets?|\.wallet|keystore|localdata|backups?)$/i;
++const privateName = /^(?:\.envrc|\.netrc|_netrc|\.git-credentials|\.pypirc|\.htpasswd|\.pgpass|\.my\.cnf|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|utc--.*|(?:seed|tokens?)\.txt)$/i;
++const privateConfig = /^(?:credentials?|secrets?|service[-_]?account|keystore|private[-_]?keys?|mnemonic|seed[-_]?phrase|recovery[-_]?phrase|wallet|passwords?|access[-_]?token|api[-_]?key)(?:[.-]\w+)*\.(?:txt|json|dat|csv|yml|yaml|ini|toml|conf|env)$/i;
++const privateExt = /\.(?:pem|key|p8|p12|pfx|jks|kdbx?|keystore|ppk|keychain|mobileprovision|ovpn|gpg|asc|tfstate|credentials|secrets?)$/i;
++const backups = /(?:\.(?:sqlite[23]?|db[23]?)(?:-(?:wal|shm|journal))?|\.(?:mdb|accdb|dbf|dump|bak\d*|backup|old|orig|sw[op]|log)|~)$/i;
++const archives = /\.(?:zip|tar|gz|tgz|bz2|xz|7z|rar|zst|jar|war|apk|ipa|aab|exe|dll|so|dylib|lib|dmg|pkg|deb|rpm|msi|node|app|xcarchive|framework)$/i;
++const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
++
++function partsOf(raw, directory = false) {
++  if (typeof raw !== 'string' || !raw || raw.length > 1024) badPath();
++  let name = raw.normalize('NFC').replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
++  if (directory && name.endsWith('/')) name = name.slice(0, -1);
++  const parts = name.split('/');
++  if (parts.length > 64 || encoder.encode(name).length > 1024) badPath();
++  for (const part of parts) {
++    if (!part || /[. ]$/.test(part) || reserved.test(part) || encoder.encode(part).length > 255 ||
++        /[\0-\x1f\x7f-\x9f<>:"|?*\u202a-\u202e\u2066-\u2069\ufeff\ufffd\ud800-\udfff]/u.test(part)) badPath();
++  }
++  return parts;
++}
++
++const sensitive = ['可能含有密钥、口令或凭证', 'Possible private key, password or credential'];
++const database = ['可能含有数据库、日志或备份数据', 'Possible database, log or backup data'];
++const executable = ['请移除压缩包或编译产物', 'Remove archives or compiled binaries'];
++const walletWarning = ['可能含有钱包助记词或私钥', 'Possible wallet recovery phrase or private key'];
++
++function checkName(parts) {
++  const name = parts.at(-1);
++  if (parts.slice(0,-1).some(p => privateDir.test(p)) || privateName.test(name) || privateConfig.test(name) || privateExt.test(name) ||
++      (/^\.env(?:$|[.-])/i.test(name) && !/^\.env\.(?:example|sample|template)$/i.test(name))) return sensitive;
++  if (backups.test(name)) return database;
++  if (archives.test(name)) return executable;
++}
++
++// A 20-byte wallet address or a dependency integrity hash is not a secret.
++const literalKey = /(?:^|[^\w])(?:[a-z\d]+[_-]){0,5}(?:api[_-]?key|(?:client[_-]?)?secret|access[_-]?key|(?:access[_-]?|refresh[_-]?|auth[_-]?|bot[_-]?|_auth)?token|passwd|password|passphrase|private[_-]?key|secret[_-]?key|_auth)["']?[ \t]{0,24}[:=][ \t]{0,24}(["'\x60]?)([a-z0-9_+!@#%=&/.$?*-]{8,})(?=["'\x60\s;,}\]]|$)/ig;
++const knownKey = /-----BEGIN (?:[A-Z0-9 ]{1,40})?PRIVATE KEY(?: BLOCK)?-----|\b(?:AKIA|ASIA)[A-Z\d]{16}\b|\b(?:gh[pousr]_|github_pat_|glpat-|sk-(?:proj-)?|sk_(?:live|test)_|rk_live_|xox[baprs]-|npm_|hf_|AIza|SG\.)[A-Za-z0-9._-]{16,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}|\b\d{8,12}:[\w-]{34,36}\b/;
++const urlKey = /\b(?:https?|rediss?|postgres(?:ql)?|mongodb(?:\+srv)?|mysql|smtp):\/\/[^\s:@/"']{1,100}:[^\s@/"']{1,256}@|[?&](?:key|api[_-]?key|token|secret|access_token)=[a-z0-9_-]{12,}|\b(?:bearer|basic)\s{1,5}[a-z\d._=+/-]{16,}/i;
++const keyPhrase = /(?:\b(?:mnemonic(?:[_ -]?phrase)?|seed(?:[_ -]?(?:phrase|words))?|recovery[_ -]?phrase)|助记词)["']?\s{0,20}[:=：]\s{0,20}\[?["'\x60]?(?:(?:[a-z]{2,10}["']?[\s,]+["']?){11}[a-z]{2,10}\b|(?:[\u3400-\u9fff]\s*){12})/i;
++const walletHex = /(?:private[_ -]?key|secret[_ -]?key|wallet[_ -]?key|私钥)["']?\s{0,20}[:=：]\s{0,20}["'\x60]?(?:0x)?[a-f\d]{64}\b/i;
++const dbDump = /SQLite format 3\x00|-- (?:MySQL dump|PostgreSQL database dump)|^PGDMP\x01/;
++const magic = /^(?:PK(?:\x03\x04|\x05\x06|\x07\x08)|MZ|\x7fELF|7z\xbc\xaf|Rar!|\xca\xfe\xba\xbe|\xcf\xfa\xed\xfe)/;
++
++function checkText(text) {
++  if (dbDump.test(text)) return database;
++  if (walletHex.test(text) || keyPhrase.test(text)) return walletWarning;
++  if (text.length < 360) {
++    const trimmed = text.trim();
++    if (/^(?:0x)?[a-f\d]{64}$/i.test(trimmed) ||
++        /^(?:[a-z]{2,8}\s+){11}[a-z]{2,8}(?:\s+[a-z]{2,8}\s+[a-z]{2,8}\s+[a-z]{2,8}){0,4}$/.test(trimmed)) return walletWarning;
++  }
++  if (knownKey.test(text) || urlKey.test(text) ||
++      (/"ciphertext"\s*:/.test(text) && /"kdfparams"\s*:/.test(text))) return sensitive;
++  for (const [match,quote,value] of text.matchAll(literalKey)) {
++    // A bare JS variable or expression is commonly assigned to token/password.
++    if (!quote && !(value.length>=20 && /\d/.test(value) && !value.includes('.')) &&
++        !/^\W?[A-Z\d_]*(?:KEY|TOKEN|PASSWORD|PASSWD|SECRET)\s*=/.test(match)) continue;
++    if (!/^(?:YOUR[_-].*|REPLACE[_-].*|EXAMPLE[_-].*|CHANGE[_-]?ME|PLACEHOLDER|undefined|current-password|new-password|xxxxxxxx+|0x[\da-f]{40})$/i.test(value)) return sensitive;
++  }
++}
++
++function checkData(data) {
++  const latin = new TextDecoder('latin1').decode(data);
++  if (magic.test(latin) || (data[0]===31 && data[1]===139)) return executable;
++  const reason = checkText(latin);
++  if (reason) return reason;
++  // Text saved by an editor may be UTF-16. NUL bytes are never a reason to bypass checks.
++  if (data.includes(0)) {
++    return checkText(new TextDecoder('utf-16le').decode(data)) || checkText(new TextDecoder('utf-16be').decode(data));
++  }
++  if (data.some(x => x >= 128)) {
++    const text = new TextDecoder().decode(data);
++    if (walletHex.test(text) || keyPhrase.test(text)) return walletWarning;
++  }
++}
++
++const crcTable = Uint32Array.from({length:256}, (_,i) => {
++  for (let n=0; n<8; n++) i = (i >>> 1) ^ ((i & 1) ? 0xedb88320 : 0);
++  return i >>> 0;
++});
++function crc32(data) {
++  let crc = 0xffffffff;
++  for (const b of data) crc = crcTable[(crc ^ b) & 255] ^ (crc >>> 8);
++  return (crc ^ 0xffffffff) >>> 0;
++}
++
++function zipName(raw, flags, extra) {
++  // Info-ZIP's Unicode Path field includes a checksum of the original filename.
++  const view = new DataView(extra.buffer,extra.byteOffset,extra.byteLength);
++  let unicode;
++  for (let p=0; p<extra.length;) {
++    if (p+4>extra.length) invalidZip();
++    const id=view.getUint16(p,true), length=view.getUint16(p+2,true);
++    p+=4;
++    if (p+length>extra.length || id===1) invalidZip(); // No ZIP64.
++    if (id===0x7075 && length>=5 && extra[p]===1 && view.getUint32(p+1,true)===crc32(raw)) {
++      unicode=utf8.decode(extra.subarray(p+5,p+length));
++    }
++    p+=length;
++  }
++  if (!(flags & 0x800) && unicode && raw.some(b=>b>=128)) return unicode;
++  try { return utf8.decode(raw); }
++  catch {
++    if (flags & 0x800) invalidZip();
++    return new TextDecoder('gb18030',{fatal:true}).decode(raw);
++  }
++}
++
++async function unpack(compressed,method,size,crc) {
++  let bytes=compressed;
++  if (method===8) {
++    let stream;
++    try { stream=new DecompressionStream('deflate-raw'); }
++    catch { fail('浏览器不支持解压，请先解压并选择文件夹。', 'ZIP decompression is unavailable. Unzip and select the folder instead.'); }
++    const reader=new Blob([compressed]).stream().pipeThrough(stream).getReader();
++    bytes=new Uint8Array(size);
++    let pos=0;
++    try {
++      for (;;) {
++        const {done,value}=await reader.read();
++        if (done) break;
++        if (pos+value.length>size) invalidZip();
++        bytes.set(value,pos);
++        pos+=value.length;
++      }
++      if (pos!==size) invalidZip();
++    } catch {
++      await reader.cancel().catch(()=>{});
++      invalidZip();
++    }
++  }
++  if (bytes.length!==size || crc32(bytes)!==crc) invalidZip();
++  // Do not retain the surrounding ZIP (which may also contain ignored files).
++  return method===0 ? bytes.slice() : bytes;
++}
++
++function zipEntries(buf) {
++  const view=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);
++  const u16=off=>view.getUint16(off,true), u32=off=>view.getUint32(off,true);
++  let end=buf.length-22;
++  const min=Math.max(0,end-65535);
++  while (end>=min && (u32(end)!==0x06054b50 || end+22+u16(end+20)!==buf.length)) end--;
++  if (end<min || u32(end+4)!==0 || u16(end+8)!==u16(end+10)) invalidZip();
++  const count=u16(end+10), start=u32(end+16);
++  if (count>MAX_ENTRIES) tooMany();
++  if (start+u32(end+12)!==end) invalidZip();
++  const entries=[],ranges=[];
++  let p=start;
++  for (let i=0; i<count; i++) {
++    if (p+46>end || u32(p)!==0x02014b50 || u16(p+34)!==0) invalidZip();
++    const flags=u16(p+8), method=u16(p+10), crc=u32(p+16), packed=u32(p+20), size=u32(p+24);
++    const n=u16(p+28), x=u16(p+30), next=p+46+n+x+u16(p+32), local=u32(p+42);
++    const attr=u32(p+38), kind=(attr>>>16)&0xf000;
++    if (flags & 0x2041) fail('请先解密 ZIP 再选择文件。', 'Decrypt the ZIP before selecting it.');
++    if (kind!==0 && kind!==0x8000 && kind!==0x4000 || (attr&0x400)) {
++      fail('ZIP 中含符号链接或特殊文件，请先移除。', 'Remove symbolic links and special files from the ZIP.');
++    }
++    if (next>end || !n || n>1024 || (method!==0 && method!==8) || (method===0 && size!==packed)) invalidZip();
++    const raw=buf.subarray(p+46,p+46+n);
++    const name=zipName(raw,flags,buf.subarray(p+46+n,p+46+n+x));
++    const directory=/[\\/]$/.test(name) || kind===0x4000 || !!(attr&16);
++    if ((directory && size) || local+30>start || u32(local)!==0x04034b50 ||
++        u16(local+6)!==flags || u16(local+8)!==method || u16(local+26)!==n) invalidZip();
++    if (!(flags&8) && (u32(local+14)!==crc || u32(local+18)!==packed || u32(local+22)!==size)) invalidZip();
++    const offset=local+30+n+u16(local+28);
++    if (offset+packed>start || !raw.every((b,j)=>b===buf[local+30+j])) invalidZip();
++    ranges.push([local,offset+packed]);
++    if (!(directory && /^[.][\\/]$/.test(name))) {
++      entries.push({parts:partsOf(name,directory),directory,size,
++        read:()=>unpack(buf.subarray(offset,offset+packed),method,size,crc)});
++    }
++    p=next;
++  }
++  if (p!==end) invalidZip();
++  ranges.sort((a,b)=>a[0]-b[0]);
++  if (ranges.some(([off],i)=>i ? off<ranges[i-1][1] : off!==0)) invalidZip();
++  return entries;
++}
++
++async function readBlob(file) {
++  try {
++    const data=new Uint8Array(await file.arrayBuffer());
++    if (data.length===file.size) return data;
++  } catch { /* The original may have moved or become inaccessible. */ }
++  fail('读取失败，请重新选择文件。', 'Could not read a file. Select the project again.');
++}
++
++export async function readProject(input) {
++  const list=Array.from(input||[]);
++  if (!list.length) fail('请选择项目文件、文件夹或 ZIP。', 'Select project files, a folder or a ZIP.');
++  if (list.length>MAX_ENTRIES) tooMany();
++  const first=list[0];
++  const zip=list.length===1 && !first.webkitRelativePath && /\.zip$/i.test(first.name);
++  let entries;
++  if (zip) {
++    if (first.size>MAX_ARCHIVE) fail('ZIP 超过 12 MiB，请先移除无关文件。','ZIP exceeds 12 MiB. Remove unrelated files first.');
++    const buf=await readBlob(first);
++    try { entries=zipEntries(buf); }
++    catch (error) {
++      if (error?.en) throw error;
++      invalidZip();
++    }
++  } else {
++    entries=list.map(file=>({parts:partsOf(file.webkitRelativePath||file.name),size:file.size,read:()=>readBlob(file)}));
++  }
++  const files=new Map(),skipped=[],blocked=[],seen=new Map(),pending=[];
++  let bytes=0,total=0,count=0,segments=0;
++  for (const entry of entries) {
++    const {parts,directory}=entry;
++    if ((segments+=parts.length)>128*1024) tooMany();
++    // Use a trie to avoid copying every prefix of deeply nested ZIP paths.
++    let level=seen;
++    for (let i=0; i<parts.length; i++) {
++      const name=parts[i], key=name.toLowerCase(), prior=level.get(key);
++      const file=!directory && i===parts.length-1;
++      if (prior && (!prior.children || file || prior.name!==name)) duplicate();
++      const entry=prior || {name,children:file?null:new Map()};
++      if (!prior) level.set(key,entry);
++      level=entry.children;
++    }
++    if (directory) continue;
++    if (parts.slice(0,-1).some(p=>ignoredDirs.has(p.toLowerCase())) || junk.test(parts.at(-1))) {
++      skipped.push(parts.join('/'));
++      continue;
++    }
++    total+=entry.size;
++    if (++count>MAX_FILES || total>MAX_BYTES) tooLarge();
++    pending.push(entry);
++  }
++  const root=pending[0]?.parts[0];
++  const strip=root && !privateDir.test(root) && pending.every(e=>e.parts.length>1 && e.parts[0]===root);
++  const name=(strip?root:zip?first.name.replace(/\.zip$/i,''):list.length===1?first.name.replace(/\.[^.]+$/,''):'') || 'project';
++  let last=Date.now();
++  for (const entry of pending) {
++    const path=entry.parts.slice(strip?1:0).join('/');
++    let problem=checkName(entry.parts);
++    if (!problem) {
++      const data=await entry.read();
++      problem=checkData(data);
++      if (!problem) { files.set(path,data); bytes+=data.length; }
++    }
++    if (problem) blocked.push({path,reason:problem[0],en:problem[1]});
++    if (Date.now()-last>32) { await new Promise(resolve=>setTimeout(resolve,0)); last=Date.now(); }
++  }
++  return {files,skipped,blocked,bytes,name};
++}
+diff --git a/public/tapegit-pack.mjs b/public/tapegit-pack.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c3aae76a9b5b2e00ffb4f1a21b4fdac9e10e7ff1
+--- /dev/null
++++ b/public/tapegit-pack.mjs
+@@ -0,0 +1,362 @@
++// Native Git SHA-1 object format, in memory. No Git binary, account data or network access.
++const MiB = 1024 * 1024
++const utf8 = new TextEncoder()
++const text = s => utf8.encode(s)
++const decode = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true})
++const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('')
++const unhex = id => Uint8Array.from(id.match(/../g), s => parseInt(s,16))
++const hash = async bytes => new Uint8Array(await crypto.subtle.digest('SHA-1', bytes))
++const types = ['', 'commit', 'tree', 'blob', 'tag']
++const byName = (a,b) => {
++  const x = a.sortKey, y = b.sortKey
++  for (let i=0; i<Math.min(x.length,y.length); i++) if (x[i]!==y[i]) return x[i]-y[i]
++  return x.length-y.length
++}
++const concat = chunks => {
++  const result = new Uint8Array(chunks.reduce((n,c)=>n+c.length,0))
++  let i=0
++  for (const c of chunks) { result.set(c,i); i+=c.length }
++  return result
++}
++const oid = async (type,data) => hex(await hash(concat([text(types[type]+' '+data.length+'\0'), data])))
++const failure = (zh,en) => Object.assign(new Error(zh),{en})
++function valid(ok) {
++  if (!ok) throw failure('仓库数据不完整或格式不支持。请重新读取，或用 Git 客户端更新。','Incomplete or unsupported repository. Reload it or use a Git client.')
++}
++function bounded(ok) {
++  if (!ok) throw failure('项目超过网页处理范围，请用 Git 客户端更新。','This repository exceeds the browser limits. Use a Git client.')
++}
++function conflict() {
++  throw failure('文件与原仓库的目录、链接或其他文件重名，请更名后重试。','A file conflicts with a folder, link, or another path. Rename it and retry.')
++}
++function supported() {
++  if (!globalThis.crypto?.subtle || typeof CompressionStream!=='function' || typeof DecompressionStream!=='function')
++    throw failure('当前浏览器无法处理 Git 数据，请用新版浏览器通过 HTTPS 打开。','Open this page over HTTPS in a browser supporting compression streams.')
++}
++async function stream(data,transform) {
++  return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(transform)).arrayBuffer())
++}
++
++// Git puts independent zlib streams back to back, with no compressed lengths.
++// Walk only the DEFLATE framing to find the exact boundary and enforce the
++// declared size before passing a single stream to the browser for validation.
++function huffman(lengths) {
++  const counts = new Uint16Array(16), first = new Uint16Array(16), start = new Uint16Array(16)
++  for (const length of lengths) if (length) counts[length]++
++  let code=0, offset=0
++  for (let i=1; i<=15; i++) {
++    code=(code+counts[i-1])*2
++    valid(code+counts[i] <= 1<<i)
++    first[i]=code
++    start[i]=offset
++    offset+=counts[i]
++  }
++  const symbols=new Uint16Array(offset), next=start.slice()
++  lengths.forEach((length,i)=>{ if (length) symbols[next[length]++]=i })
++  return {counts,first,start,symbols}
++}
++const fixedLit=huffman(Array.from({length:288},(_,i)=>i<144?8:i<256?9:i<280?7:8))
++const fixedDist=huffman(Array(32).fill(5))
++const codeOrder=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]
++const lengthBase=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258]
++function zlibEnd(data, offset, expected, quota) {
++  let p=offset+2, value=0, available=0, output=0
++  valid((data[offset]&15)===8 && !(data[offset+1]&32))
++  function bits(n) {
++    while (available<n) { valid(p<data.length); value |= data[p++]<<available; available+=8 }
++    const part=value&((1<<n)-1)
++    value>>>=n; available-=n
++    return part
++  }
++  function symbol({counts,first,start,symbols}) {
++    let code=0
++    for (let i=1;i<=15;i++) {
++      code=code*2+bits(1)
++      const idx=code-first[i]
++      if (idx>=0 && idx<counts[i]) return symbols[start[i]+idx]
++    }
++    valid(false)
++  }
++  let final
++  do {
++    bounded(--quota.blocks>=0)
++    final=bits(1)
++    const type=bits(2)
++    valid(type!==3)
++    if (type===0) {
++      value=0; available=0
++      const n=bits(16)
++      valid(bits(16)===(65535-n))
++      output+=n; p+=n
++      valid(p<=data.length && output<=expected)
++      continue
++    }
++    let lit=fixedLit, dist=fixedDist
++    if (type===2) {
++      const nl=bits(5)+257, nd=bits(5)+1, nc=bits(4)+4
++      const sizes=new Uint8Array(19)
++      for (let i=0;i<nc;i++) sizes[codeOrder[i]]=bits(3)
++      const codes=huffman(sizes), lengths=[]
++      while (lengths.length<nl+nd) {
++        const s=symbol(codes)
++        if (s<16) lengths.push(s)
++        else {
++          valid(s!==16 || lengths.length>0)
++          const n=s===16 ? bits(2)+3 : s===17 ? bits(3)+3 : bits(7)+11
++          const length=s===16 ? lengths[lengths.length-1] : 0
++          for (let i=0;i<n;i++) lengths.push(length)
++        }
++      }
++      valid(lengths.length===nl+nd && lengths[256])
++      lit=huffman(lengths.slice(0,nl)); dist=huffman(lengths.slice(nl))
++    }
++    for (;;) {
++      const c=symbol(lit)
++      if (c===256) break
++      if (c<256) output++
++      else {
++        const i=c-257
++        valid(i<lengthBase.length)
++        output+=lengthBase[i]+bits(i===28 ? 0 : Math.max(0,(i>>2)-1))
++        const d=symbol(dist)
++        valid(d<30)
++        bits(Math.max(0,(d>>1)-1))
++      }
++      valid(output<=expected)
++    }
++  } while (!final)
++  valid(output===expected && p+4<=data.length)
++  return p+4 // Adler-32 is checked by DecompressionStream.
++}
++function reserve(n,quota) {
++  bounded(n<=8*MiB && (quota.memory-=n)>=0)
++}
++function delta(base,data,quota) {
++  let p=0
++  function take() { valid(p<data.length); return data[p++] }
++  function integer() {
++    let n=0, factor=1, c
++    do { c=take(); n+=(c&127)*factor; factor*=128; valid(factor<=2**35) } while (c&128)
++    return n
++  }
++  valid(integer()===base.length)
++  const size=integer()
++  reserve(size,quota)
++  const out=new Uint8Array(size)
++  let w=0
++  while (p<data.length) {
++    const op=take()
++    if (op&128) {
++      let offset=0, length=0
++      for (let i=0;i<4;i++) if (op & (1<<i)) offset+=take()*256**i
++      for (let i=0;i<3;i++) if (op & (16<<i)) length+=take()*256**i
++      if (!length) length=65536
++      valid(offset+length<=base.length && w+length<=size)
++      out.set(base.subarray(offset,offset+length),w); w+=length
++    } else {
++      valid(op && w+op<=size && p+op<=data.length)
++      out.set(data.subarray(p,p+op),w); p+=op; w+=op
++    }
++  }
++  valid(w===size)
++  return out
++}
++
++async function unpack(packs) {
++  const quota={bytes:16*MiB, memory:64*MiB, count:12000, blocks:65536}
++  const objects=new Map(), pending=[]
++  async function add(obj,type,data) {
++    obj.type=type; obj.data=data
++    objects.set(await oid(type,data),obj)
++  }
++  bounded(packs.length<=256)
++  for (const pack of packs) {
++    valid(pack instanceof Uint8Array && pack.length>=32)
++    bounded((quota.bytes-=pack.length)>=0)
++    const bytes=pack.subarray(0,pack.length-20)
++    valid(hex(await hash(bytes))===hex(pack.subarray(bytes.length)))
++    const header=new DataView(bytes.buffer,bytes.byteOffset,12)
++    valid(header.getUint32(0)===0x5041434b && [2,3].includes(header.getUint32(4)))
++    const count=header.getUint32(8), offsets=new Map()
++    bounded((quota.count-=count)>=0)
++    let p=12
++    function take() { valid(p<bytes.length); return bytes[p++] }
++    for (let j=0;j<count;j++) {
++      const offset=p
++      let c=take(), size=c&15, factor=16
++      const type=(c>>4)&7
++      while (c&128) { c=take(); size+=(c&127)*factor; factor*=128; valid(factor<=2**39) }
++      reserve(size,quota)
++      const obj={}
++      if (type===6) {
++        c=take()
++        let distance=c&127
++        while (c&128) { c=take(); distance=(distance+1)*128+(c&127); valid(distance<=offset) }
++        obj.base=offsets.get(offset-distance)
++        valid(obj.base)
++      } else if (type===7) {
++        valid(p+20<=bytes.length)
++        obj.ref=hex(bytes.subarray(p,p+20)); p+=20
++      } else valid(type>0 && type<=4)
++      const end=zlibEnd(bytes,p,size,quota)
++      const data=await stream(bytes.subarray(p,end),new DecompressionStream('deflate'))
++      valid(data.length===size)
++      p=end
++      if (type<=4) await add(obj,type,data)
++      else pending.push({obj,data})
++      offsets.set(offset,obj)
++    }
++    valid(p===bytes.length)
++  }
++  // A REF_DELTA can point forward, including into a different pack.
++  let waiting=pending
++  for (let pass=0;waiting.length;pass++) {
++    bounded(pass<128)
++    const next=[]
++    for (const item of waiting) {
++      const {obj,data}=item, base=obj.base||objects.get(obj.ref)
++      if (base?.data) await add(obj,base.type,delta(base.data,data,quota))
++      else next.push(item)
++    }
++    valid(next.length<waiting.length)
++    waiting=next
++  }
++  return objects
++}
++
++function checkPath(path) {
++  const parts=path.split('/')
++  bounded(parts.length<=64 && path.length<=4096)
++  valid(parts.every(part=>part && part!=='.' && part!=='..' && !/^\.git[ .]*$/i.test(part) && !/[\0-\x1f\\]/.test(part)))
++  // Reject malformed surrogate input, which otherwise changes during UTF-8 encoding.
++  valid(decode.decode(text(path))===path)
++  return parts
++}
++
++export async function readHead(packs,head) {
++  supported()
++  const files=new Map(), dirs=new Set()
++  if (!head) return {head:null,files,dirs,known:new Set()}
++  try {
++    valid(/^[0-9a-f]{40}$/i.test(head))
++    head=head.toLowerCase()
++    const objects=await unpack(packs), tip=objects.get(head)
++    valid(tip?.type===1)
++    const root=/^tree ([0-9a-f]{40})\n$/.exec(decode.decode(tip.data.subarray(0,46)))
++    valid(root)
++    let pathBudget=2*MiB
++    function walk(id,prefix) {
++      const tree=objects.get(id)
++      valid(tree?.type===2)
++      const bytes=tree.data
++      let p=0
++      while (p<bytes.length) {
++        const space=bytes.indexOf(32,p), end=bytes.indexOf(0,space+1)
++        valid(space>p && end>space+1 && end+21<=bytes.length)
++        const mode=decode.decode(bytes.subarray(p,space))
++        const name=decode.decode(bytes.subarray(space+1,end))
++        const path=prefix+name, oid=hex(bytes.subarray(end+1,end+21))
++        p=end+21
++        bounded((pathBudget-=path.length)>=0 && files.size+dirs.size<12000)
++        valid(['40000','100644','100755','120000','160000'].includes(mode))
++        valid(!name.includes('/') && !dirs.has(path) && !files.has(path))
++        checkPath(path)
++        if (mode==='40000') { dirs.add(path); walk(oid,path+'/') }
++        else {
++          valid(mode==='160000'||objects.get(oid)?.type===3)
++          files.set(path,{oid,mode})
++        }
++      }
++    }
++    walk(root[1],'')
++    return {head,files,dirs,known:new Set(objects.keys())}
++  } catch (e) { if (e?.en) throw e; valid(false) }
++}
++
++function objectHeader(type,size) {
++  const out=[(type<<4)|(size&15)]
++  size=Math.floor(size/16)
++  while (size) {
++    out[out.length-1]|=128
++    out.push(size&127); size=Math.floor(size/128)
++  }
++  return Uint8Array.from(out)
++}
++function packLimit(size) {
++  if (size>MiB) throw failure('本次改动压缩后超过 1 MiB，请分批上传，或使用 Git 客户端。','This update exceeds 1 MiB after compression. Split it into smaller uploads or use Git.')
++}
++
++// Merge only the selected files. A missing path is never a deletion request.
++export async function buildPack(files,base,message,seconds=Math.floor(Date.now()/1000)) {
++  supported()
++  const parent=base?.head
++  valid(!parent || (/^[0-9a-f]{40}$/.test(parent) && base.files instanceof Map))
++  valid(files instanceof Map && Number.isSafeInteger(seconds) && seconds>0)
++  bounded(files.size<=4096)
++  const all=new Map(base?.files), known=new Set(base?.known)
++  const parts=[], added=[], changed=[]
++  let total=32, raw=0
++  async function save(type,data) {
++    const id=await oid(type,data)
++    if (!known.has(id)) {
++      const header=objectHeader(type,data.length)
++      const chunk=await stream(data,new CompressionStream('deflate'))
++      total+=header.length+chunk.length
++      packLimit(total)
++      parts.push(header,chunk)
++      known.add(id)
++    }
++    return id
++  }
++  for (const path of Array.from(files.keys()).sort()) {
++    checkPath(path)
++    const bytes=files.get(path), prev=all.get(path)
++    valid(bytes instanceof Uint8Array)
++    bounded(bytes.length<=8*MiB && (raw+=bytes.length)<=16*MiB)
++    if (prev && !['100644','100755'].includes(prev.mode)) conflict()
++    const id=await save(3,bytes)
++    if (prev?.oid===id) continue
++    if (prev) changed.push(path)
++    else added.push(path)
++    all.set(path,{mode:prev?.mode||'100644',oid:id})
++  }
++  if (!added.length && !changed.length) return null
++
++  const root=new Map()
++  function insert(path,entry) {
++    const names=checkPath(path)
++    let dir=root
++    for (let i=0;i<names.length;i++) {
++      const name=names[i], key=name.normalize('NFC').toLowerCase()
++      const existing=dir.get(key)
++      const leaf=entry && i===names.length-1
++      if (existing && (existing.name!==name || leaf || !existing.children)) conflict()
++      if (!existing) {
++        const node=leaf ? entry : {mode:'40000',children:new Map()}
++        dir.set(key,{...node,name,sortKey:text(name+(leaf?'':'/'))})
++      }
++      dir=dir.get(key).children
++    }
++  }
++  for (const path of base?.dirs||[]) insert(path,null)
++  for (const [path,entry] of all) insert(path,entry)
++  async function writeTree(dir) {
++    const entries=[]
++    for (const item of [...dir.values()].sort(byName)) {
++      const id=item.children ? await writeTree(item.children) : item.oid
++      entries.push(text(item.mode+' '+item.name+'\0'),unhex(id))
++    }
++    return save(2,concat(entries))
++  }
++  const tree=await writeTree(root)
++  const author='TapeCircle <tapecircle@users.noreply.invalid> '+seconds+' +0000'
++  const msg=String(message||'').trim().replace(/\r\n?/g,'\n') || 'Update project'
++  valid(!msg.includes('\0') && text(msg).length<=4096)
++  const commit='tree '+tree+'\n'+(parent?'parent '+parent+'\n':'')+
++    'author '+author+'\ncommitter '+author+'\n\n'+msg+'\n'
++  const head=await save(1,text(commit))
++  const header=new Uint8Array(12), dv=new DataView(header.buffer)
++  dv.setUint32(0,0x5041434b); dv.setUint32(4,2); dv.setUint32(8,parts.length/2)
++  const body=concat([header,...parts]), checksum=await hash(body)
++  return {head,bytes:concat([body,checksum]),packName:'pack-'+hex(checksum)+'.pack',changed,added}
++}
+diff --git a/public/tapegit.css b/public/tapegit.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..e62ce0ffe47f5cdeea4e3a927f770b1486bc1446
+--- /dev/null
++++ b/public/tapegit.css
+@@ -0,0 +1,102 @@
++/* TapeGit uses the same theme and control sizes as the market. */
++#workspace-view [data-to-tapegit] { color:var(--ui-ink); font-size:14px; line-height:1.6; --tg-tint:color-mix(in srgb,var(--ui-accent) 6%,var(--ui-surface)); --tg-muted:color-mix(in srgb,var(--ui-copy) 86%,var(--ui-surface)); }
++#workspace-view [data-to-tapegit] * { box-sizing:border-box; min-width:0; }
++#workspace-view [data-to-tapegit] :is(input,select,button,a,summary) { font:inherit; }
++#workspace-view [data-to-tapegit] :focus-visible { outline:2px solid var(--ui-accent); outline-offset:3px; }
++#workspace-view [data-to-tapegit] :is(p,h2,h3,ol,ul,li,dl,dd) { padding:0; margin:0; }
++#workspace-view [data-to-tapegit] p { color:var(--tg-muted); overflow-wrap:anywhere; }
++#workspace-view [data-to-tapegit] :is(svg,progress) { flex:none; }
++#workspace-view [data-to-tapegit] :is(.tg-header,.tg-actions,.tg-row,.tg-project,dl div,.tg-list li) { display:flex; align-items:center; gap:12px; justify-content:space-between; }
++#workspace-view [data-to-tapegit] .tg-header { margin-block:0 18px; }
++#workspace-view [data-to-tapegit] h2 { font-size:22px; font-weight:700; letter-spacing:-.025em; line-height:1.45; }
++#workspace-view [data-to-tapegit] h3 { font-size:18px; font-weight:650; letter-spacing:-.012em; }
++#workspace-view [data-to-tapegit] a { display:inline-flex; align-items:center; gap:4px; color:var(--ui-accent); font-weight:550; overflow-wrap:anywhere; }
++#workspace-view [data-to-tapegit] a svg { width:15px; height:15px; }
++#workspace-view [data-to-tapegit] a:hover { text-decoration:underline; }
++#workspace-view [data-to-tapegit] .tg-layout { display:grid; grid-template-columns:minmax(0,1fr) clamp(292px,29%,370px); align-items:stretch; background:var(--ui-surface); border:1px solid var(--ui-line); border-radius:18px; overflow:hidden; }
++#workspace-view [data-to-tapegit] .tg-main { padding:clamp(20px,2.3vw,36px); }
++#workspace-view [data-to-tapegit] :is(.tg-drop,.tg-busy,.tg-success) { display:flex; align-items:center; justify-content:center; flex-direction:column; text-align:center; gap:6px; min-height:324px; padding:28px 16px; }
++#workspace-view [data-to-tapegit] .tg-drop { border:1.5px dashed color-mix(in srgb,var(--ui-accent) 43%,var(--ui-line)); border-radius:14px; background:color-mix(in srgb,var(--ui-accent) 3%,var(--ui-surface)); }
++#workspace-view [data-to-tapegit] .tg-drop.tg-hover { background:var(--tg-tint); border-color:var(--ui-accent); }
++#workspace-view [data-to-tapegit] .tg-art { width:110px; height:86px; margin-bottom:10px; color:var(--ui-accent); }
++#workspace-view [data-to-tapegit] .tg-drop h3 { font-size:21px; }
++#workspace-view [data-to-tapegit] .tg-actions { justify-content:flex-start; flex-wrap:wrap; margin-top:18px; gap:10px; }
++#workspace-view [data-to-tapegit] :is(.tg-drop,.tg-success) .tg-actions { justify-content:center; }
++#workspace-view [data-to-tapegit] button.tg-btn { appearance:none; display:inline-flex; align-items:center; justify-content:center; min-height:44px; font-weight:600; gap:8px; padding:10px 18px; line-height:1.45; border-radius:10px; background:var(--ui-surface); color:var(--ui-copy); border:1px solid var(--ui-line); box-shadow:none; cursor:pointer; transition:background .14s; }
++#workspace-view [data-to-tapegit] button.tg-btn:hover { background:var(--ui-soft); color:var(--ui-accent); border-color:var(--ui-accent); }
++#workspace-view [data-to-tapegit] button.tg-primary { background:var(--ui-primary); border-color:transparent; color:white; }
++#workspace-view [data-to-tapegit] button.tg-primary:enabled:hover { background:color-mix(in srgb,var(--ui-primary),black 12%); color:white; }
++#workspace-view [data-to-tapegit] button.tg-btn:disabled { background:var(--ui-soft); color:var(--tg-muted); border-color:var(--ui-line); cursor:not-allowed; }
++#workspace-view [data-to-tapegit] .tg-limits { text-wrap:balance; font-size:13px; text-align:center; margin-top:16px; }
++#workspace-view [data-to-tapegit] aside { padding:34px clamp(22px,2.4vw,38px); background:color-mix(in srgb,var(--ui-soft) 60%,var(--ui-surface)); border-left:1px solid var(--ui-line); display:flex; flex-direction:column; justify-content:center; }
++#workspace-view [data-to-tapegit] ol { list-style:none; }
++#workspace-view [data-to-tapegit] ol li { position:relative; display:flex; align-items:flex-start; gap:14px; padding-bottom:26px; }
++#workspace-view [data-to-tapegit] ol li:not(:last-child)::before { content:''; position:absolute; left:15px; top:36px; bottom:4px; border-left:1px solid var(--ui-line); }
++#workspace-view [data-to-tapegit] ol li >span { display:grid; place-items:center; border:1px solid var(--ui-line); background:var(--ui-surface); color:var(--ui-copy); flex:none; width:32px; height:32px; font-weight:650; border-radius:50%; }
++#workspace-view [data-to-tapegit] li[aria-current] >span { background:var(--ui-primary); border-color:var(--ui-primary); color:white; }
++#workspace-view [data-to-tapegit] li.tg-done >span { background:var(--tg-tint); color:var(--ui-accent); }
++#workspace-view [data-to-tapegit] ol strong { font-size:16px; font-weight:650; line-height:32px; }
++#workspace-view [data-to-tapegit] ol li[aria-current] strong { color:var(--ui-accent); }
++#workspace-view [data-to-tapegit] ol p { font-size:13px; line-height:1.65; margin-top:1px; }
++#workspace-view [data-to-tapegit] .tg-note { display:flex; gap:9px; align-items:flex-start; padding-top:20px; border-top:1px solid var(--ui-line); font-size:13px; }
++#workspace-view [data-to-tapegit] .tg-note svg { margin-top:2px; color:var(--ui-accent); }
++#workspace-view [data-to-tapegit] .tg-row { flex-wrap:wrap; }
++#workspace-view [data-to-tapegit] .tg-project { justify-content:start; flex-wrap:wrap; gap:8px; }
++#workspace-view [data-to-tapegit] .tg-project svg { color:var(--ui-accent); width:22px; height:22px; }
++#workspace-view [data-to-tapegit] .tg-project strong { font-size:18px; overflow-wrap:anywhere; }
++#workspace-view [data-to-tapegit] .tg-row span { color:var(--tg-muted); font-size:13px; }
++#workspace-view [data-to-tapegit] details { margin-top:10px; }
++#workspace-view [data-to-tapegit] summary { font-weight:600; cursor:pointer; padding-block:8px; }
++#workspace-view [data-to-tapegit] .tg-list { list-style:none; border-radius:8px; overflow-y:auto; max-height:185px; background:var(--ui-soft); padding:4px 14px; }
++#workspace-view [data-to-tapegit] .tg-list li { padding-block:7px; color:var(--ui-copy); font-size:13px; overflow-wrap:anywhere; }
++#workspace-view [data-to-tapegit] .tg-list li+li { border-top:1px solid var(--ui-line); }
++#workspace-view [data-to-tapegit] .tg-list small { font-size:12px; flex-shrink:0; text-align:end; max-width:55%; }
++#workspace-view [data-to-tapegit] .tg-section { border-top:1px solid var(--ui-line); margin-top:20px; padding-top:20px; }
++#workspace-view [data-to-tapegit] .tg-section p { margin-top:8px; }
++#workspace-view [data-to-tapegit] .tg-section .tg-help { display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:13px; margin-top:22px; }
++#workspace-view [data-to-tapegit] .tg-section .tg-row + .tg-row { align-items:flex-end; margin-top:12px; }
++#workspace-view [data-to-tapegit] label { display:block; font-weight:550; margin-block:14px 0; flex:1 1 200px; color:var(--ui-copy); }
++#workspace-view [data-to-tapegit] :is(input:not([type]),select) { display:block; margin-top:6px; background:var(--ui-surface); color:var(--ui-ink); border:1px solid var(--ui-line); border-radius:9px; padding:10px 12px; min-height:44px; width:100%; box-shadow:none; }
++#workspace-view [data-to-tapegit] select { flex:1 1 150px; }
++#workspace-view [data-to-tapegit] dl { display:grid; gap:9px; margin-top:14px; padding:16px; background:var(--ui-soft); border-radius:12px; }
++#workspace-view [data-to-tapegit] dl div { flex-wrap:wrap; gap:4px 12px; }
++#workspace-view [data-to-tapegit] dt { color:var(--ui-copy); }
++#workspace-view [data-to-tapegit] dd { font-weight:650; font-variant-numeric:tabular-nums; }
++#workspace-view [data-to-tapegit] dl div:first-child dd { color:var(--ui-accent); }
++#workspace-view [data-to-tapegit] label.tg-consent { display:flex; gap:10px; align-items:flex-start; padding-block:6px; cursor:pointer; }
++#workspace-view [data-to-tapegit] .tg-consent input { width:18px; height:18px; margin-top:2px; flex:none; accent-color:var(--ui-primary); }
++#workspace-view [data-to-tapegit] .tg-warning { margin-top:16px; color:var(--ui-ink); padding:12px 16px; background:color-mix(in srgb,#ed9244 11%,var(--ui-surface)); border-radius:8px; border-inline-start:3px solid #dc831d; }
++#workspace-view [data-to-tapegit] .tg-warning details { margin-top:0; }
++#workspace-view [data-to-tapegit] .tg-busy progress { width:140px; height:8px; accent-color:var(--ui-primary); margin-bottom:15px; }
++#workspace-view [data-to-tapegit] .tg-success >div:first-child { width:54px; height:54px; color:white; display:grid; place-items:center; background:var(--ui-primary); border-radius:50%; margin-bottom:10px; }
++#workspace-view [data-to-tapegit] .tg-success svg:first-child { width:27px; height:27px; }
++#workspace-view [data-to-tapegit] .tg-success p { max-width:100%; }
++#workspace-view [data-to-tapegit] .tg-success p a { display:inline; }
++#workspace-view [data-to-tapegit] [hidden] { display:none; }
++@media (max-width:1050px) {
++ #workspace-view [data-to-tapegit] .tg-layout { grid-template-columns:minmax(0,1fr); }
++ #workspace-view [data-to-tapegit] aside { padding:22px; border-left:none; border-top:1px solid var(--ui-line); }
++ #workspace-view [data-to-tapegit] ol { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
++ #workspace-view [data-to-tapegit] ol li { gap:8px; padding-bottom:16px; }
++ #workspace-view [data-to-tapegit] ol li:not(:last-child)::before { display:none; }
++}
++@media (max-width:700px) {
++ #workspace-view [data-to-tapegit] .tg-header { margin-bottom:12px; }
++ #workspace-view [data-to-tapegit] h2 { font-size:19px; }
++ #workspace-view [data-to-tapegit] .tg-main { padding:15px; }
++ #workspace-view [data-to-tapegit] .tg-drop { padding:20px 10px; min-height:275px; }
++ #workspace-view [data-to-tapegit] .tg-drop h3 { font-size:18px; }
++ #workspace-view [data-to-tapegit] .tg-art { width:84px; height:68px; }
++ #workspace-view [data-to-tapegit] .tg-drop .tg-actions { width:100%; margin-top:12px; }
++ #workspace-view [data-to-tapegit] button.tg-btn { padding-inline:12px; }
++ #workspace-view [data-to-tapegit] .tg-actions button { flex:1 1 125px; }
++ #workspace-view [data-to-tapegit] .tg-drop button { flex:0 1 240px; }
++ #workspace-view [data-to-tapegit] :is(input:not([type]),select) { font-size:16px; }
++ #workspace-view [data-to-tapegit] aside { padding:18px; }
++ #workspace-view [data-to-tapegit] ol { display:block; }
++ #workspace-view [data-to-tapegit] ol strong { font-size:14px; line-height:25px; }
++ #workspace-view [data-to-tapegit] ol li >span { width:25px; height:25px; font-size:12px; }
++ #workspace-view [data-to-tapegit] ol li { gap:12px; }
++ #workspace-view [data-to-tapegit] .tg-note { padding-top:14px; }
++ #workspace-view [data-to-tapegit] .tg-limits { font-size:12px; }
++}
+diff --git a/public/tapeout-center.js b/public/tapeout-center.js
+index 1b5555138118a660e5f3ab1de2d0a3bccbd4c01a..01f59aaddbd5613646d4228a8687653af3b93931 100644
+--- a/public/tapeout-center.js
++++ b/public/tapeout-center.js
+@@ -5,7 +5,7 @@
+   'use strict';
+   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+   let box,session='',epoch=0,tab='rules',busy=false,status=null,projects=[],selected='',evaluation=null,bundle=null,verified=null,readResult=null,notice='',archiveId='',serviceCapabilities=null;
+-  let hub='market',tapeSendClient=null,shopClient=null,eco={projects:[],loaded:false,page:1,hasMore:false,q:'',category:'',chain:'',mine:false,detail:null,editor:null,message:'',confirm:false,confirmHide:false};
++  let hub='market',tapeSendClient=null,shopClient=null,gitClient=null,eco={projects:[],loaded:false,page:1,hasMore:false,q:'',category:'',chain:'',mine:false,detail:null,editor:null,message:'',confirm:false,confirmHide:false};
+   const emptyTest1=()=>({query:'',items:[],count:null,nextOffset:null,blockNumber:null,problem:'',selected:''});
+   let test1=emptyTest1(),test1Request;
+   const state=()=>window.TapeCircle?.state;
+@@ -72,9 +72,9 @@
+   }
+   const input=(label,name,value='',extra='')=>`<label class="field">${esc(label)}<input class="input" name="${name}" value="${esc(value)}" ${extra}></label>`;
+   const panel=(title,body)=>`<section class="rounded-3xl border border-white/10 bg-[var(--tc-v8-card)]/70 p-5 sm:p-7"><h2 class="mb-4 text-lg font-semibold">${title}</h2>${body}</section>`;
+-  function lock(){if(!box)return;box.setAttribute('aria-busy',String(busy));box.querySelectorAll('button,input,select,textarea').forEach(el=>{if(!el.closest('[data-tapeout-market]'))el.disabled=busy||el.dataset.toDisabled==='true';});}
++  function lock(){if(!box)return;box.setAttribute('aria-busy',String(busy));box.querySelectorAll('button,input,select,textarea').forEach(el=>{if(!el.closest('[data-tapeout-market],[data-to-tapegit]'))el.disabled=busy||el.dataset.toDisabled==='true';});}
+   async function run(fn){if(busy||!box)return;busy=true;const t=epoch;notice='';lock();try{await fn(t);}catch(e){if(alive(t)){notice=e.message||'操作未完成，请重试';const el=box.querySelector('[data-to-error]');if(el){el.textContent=notice;el.hidden=false;}}}finally{if(alive(t)){busy=false;lock();}}}
+-  function leave(){test1Request?.abort();test1Request=null;test1=emptyTest1();closeMarketRoute(true);shopClient?.unmount(box?.querySelector('[data-to-shop]'));tapeSendClient?.unmount();window.TapeRelayChat?.close();releaseImageDraft();guestRoot?.remove();guestRoot=null;epoch++;box?.removeEventListener('click',click);box?.removeEventListener('submit',submit);box=null;session='';busy=false;status=null;serviceCapabilities=null;projects=[];evaluation=bundle=verified=readResult=null;selected='';notice='';archiveId='';eco={projects:[],loaded:false,page:1,hasMore:false,q:'',category:'',chain:'',mine:false,detail:null,editor:null,message:'',confirm:false,confirmHide:false};}
++  function leave(){test1Request?.abort();test1Request=null;test1=emptyTest1();closeMarketRoute(true);gitClient?.unmount(box?.querySelector('[data-to-tapegit]'));shopClient?.unmount(box?.querySelector('[data-to-shop]'));tapeSendClient?.unmount();window.TapeRelayChat?.close();releaseImageDraft();guestRoot?.remove();guestRoot=null;epoch++;box?.removeEventListener('click',click);box?.removeEventListener('submit',submit);box=null;session='';busy=false;status=null;serviceCapabilities=null;projects=[];evaluation=bundle=verified=readResult=null;selected='';notice='';archiveId='';eco={projects:[],loaded:false,page:1,hasMore:false,q:'',category:'',chain:'',mine:false,detail:null,editor:null,message:'',confirm:false,confirmHide:false};}
+   function resultHTML(){if(!evaluation)return '';const n=evaluation.netlist;return `<div class="mt-5 rounded-2xl border border-emerald-400/20 p-5" role="status"><strong>${evaluation.eligible?'这组测试输入符合门槛':'这组测试输入未符合门槛'}</strong><p class="my-3 text-sm leading-7 text-[color:var(--tc-v8-muted)]">已运行实际 TAP-02 NAND 字节。这里使用你填写的测试数值，不作为链上持仓证明。</p><dl class="grid gap-3 text-sm sm:grid-cols-3"><div><dt>电路门数</dt><dd>${Number(n.gateCount)} NAND</dd></div><div><dt>字节长度</dt><dd>${Number(n.byteLength)} bytes</dd></div><div><dt>输入 / 输出</dt><dd>96 / 1 bit</dd></div></dl><p class="my-3 break-all font-mono text-xs">SHA-256 ${esc(n.sha256)}</p><button class="secondary" data-to="download-circuit">下载电路结果</button></div>`;}
+   function ruleHTML(){const g=active(),rule=g?.rule||{};if(g?.kind!=='normal'&&(Array.isArray(rule.extraAssets)||Array.isArray(rule.chainRules)))return panel('链上持仓规则','<p class="mb-5 text-sm">这组条件按已验证钱包的实际链上持仓核验。</p><button class="secondary" type="button" data-to="real-gate">管理验证钱包</button>');return panel('把入群条件变成可核验的电路',`<p class="mb-5 text-sm leading-7 text-[color:var(--tc-v8-muted)]">填写门槛和测试数值，查看计算结果；不会更改群设置。真实多钱包资格仍使用逐地址签名和登记链持仓。</p><form data-to-form="evaluate" class="grid gap-4"><div class="grid gap-4 sm:grid-cols-2">${input('BEM门槛','tokenMin',rule.tokenMin??'1000','inputmode="decimal" required')}${input('NFT数量门槛','nftMin',rule.nftMin??'1','type="number" min="0" max="1000000" step="1" required')}</div><label class="field">门槛关系<select class="input" name="operator"><option value="OR" ${rule.operator!=='AND'?'selected':''}>满足任意一项</option><option value="AND" ${rule.operator==='AND'?'selected':''}>同时满足两项</option></select></label><div class="grid gap-4 sm:grid-cols-2">${input('用于测试的BEM数量','bem','1500','inputmode="decimal" required')}${input('用于测试的NFT数量','nft','0','type="number" min="0" max="1000000" step="1" required')}</div><div class="flex flex-wrap gap-3"><button class="primary" type="submit">运行规则电路</button>${g?'<button class="secondary" type="button" data-to="real-gate">验证我的真实钱包资格</button>':''}</div></form>${resultHTML()}`);}
+   function projectHTML(){const g=active(),extended=g?.kind!=='normal'&&(Array.isArray(g?.rule?.extraAssets)||Array.isArray(g?.rule?.chainRules));return panel('社区的 DeWEB 公开包',`<p class="mb-4 text-sm leading-7 text-[color:var(--tc-v8-muted)]">保存社区名片、公开规则、电路与明确选择公开的资源。聊天、成员、余额和登录凭据不会进入包。每个文件都能独立核对哈希。</p>${g?`<div class="to-bundle-community" data-community-id="${esc(g.id)}"><strong>${esc(g.name)}</strong><p>${esc(g.description||'')}</p></div>`:''}<button class="primary" data-to="prepare" ${own(g)&&!extended?'':'data-to-disabled="true" disabled'}>生成并保存当前社区版本</button>${extended?'<p class="mt-3 text-xs">当前公开包格式仅支持基础持仓门槛。</p>':''}${!own(g)?'<p class="mt-3 text-xs text-[color:var(--tc-v8-muted)]">请先选择你创建的社区；其他成员可使用规则和文件核验工具。</p>':''}${bundle?`<div class="mt-5 rounded-2xl border border-emerald-400/20 p-4" role="status"><strong>公开包已保存，完整性与规则核验通过</strong><p class="my-3 break-all font-mono text-xs">${esc(bundle.manifestSha256)}</p><p class="mb-3 text-xs text-[color:var(--tc-v8-muted)]">未签名、未发布。保存不是上链。</p><ul class="space-y-2 text-sm">${verified.files.map(f=>`<li class="flex flex-wrap justify-between gap-2"><span>${esc(f.path)}</span><span>${Number(f.bytes)} bytes</span></li>`).join('')}</ul><button class="secondary mt-4" data-to="download-bundle">下载完整公开包</button></div>`:''}<p class="mt-4 text-xs text-[color:var(--tc-v8-muted)]">保留最多40个活跃版本。归档需再点击确认，仅隐藏旧记录，不会撤下已下载的文件。</p><div class="mt-6 space-y-3">${projects.map(p=>`<article class="rounded-2xl border border-white/10 p-4"><div class="flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><strong>${esc(groups().find(g=>g.id===p.conversationId)?.name||'社区')}</strong><p class="mt-1 text-xs text-[color:var(--tc-v8-muted)]">${p.current?'与当前资料一致':'资料已变化，请重新生成'} · ${esc(p.createdAt)}</p></div><div class="flex flex-wrap gap-2"><button class="secondary" data-to="load-project" data-project="${esc(p.id)}">核验 / 下载</button><button class="secondary" data-to="archive-project" data-project="${esc(p.id)}">${archiveId===p.id?'确认归档':'归档'}</button></div></div><p class="mt-3 break-all font-mono text-xs text-[color:var(--tc-v8-muted)]">${esc(p.manifestSha256)}</p></article>`).join('')||'<p class="text-sm text-[color:var(--tc-v8-muted)]">还没有保存的版本。生成后可随时回来继续核验。</p>'}</div><button class="secondary mt-4" data-action="verify-public-bundle">核验其他公开包</button>`);}
+@@ -91,9 +91,9 @@
+     ];
+     return panel('功能状态',`<div class="grid gap-4 sm:grid-cols-2">${cards.map(([name,state,body])=>`<article class="rounded-2xl border border-white/10 p-5"><h3 class="font-semibold">${name}</h3><p class="my-2 text-xs text-[color:var(--tc-v8-teal)]">${state}</p><p class="text-sm leading-7 text-[color:var(--tc-v8-muted)]">${body}</p></article>`).join('')}</div><div class="mt-5 flex flex-wrap gap-3"><button class="secondary" data-action="tapeout-advanced">高级工具</button></div>`);
+   }
+-  const hubSections=[['market','NFT 市场'],['ecosystem','Tape 生态系统'],['container','一键开通容器'],['tapesend','TapeSend'],['tapecode','TapeCode'],['circuits','电路工坊'],['taperelay','TapeRelay'],['test1','Test1 稀有度'],['shop','Tape 小店'],['tapetape','TapeTape 群聊']];
++  const hubSections=[['market','NFT 市场'],['ecosystem','Tape 生态系统'],['container','一键开通容器'],['tapesend','TapeSend'],['tapecode','TapeCode'],['circuits','电路工坊'],['taperelay','TapeRelay'],['test1','Test1 稀有度'],['shop','Tape 小店'],['tapetape','TapeTape 群聊'],['relayVideo','TapeRelay视频'],['tapegit','TapeGit']];
+   const dialogSections=new Set(['taperelay','tapetape']);
+-  const isHub=id=>!dialogSections.has(id)&&hubSections.some(([key])=>key===id);
++  const isHub=id=>id!=='relayVideo'&&!dialogSections.has(id)&&hubSections.some(([key])=>key===id);
+   const hubMarks={
+     ecosystem:['#3263d4','#068a91','M16 4.5a11.5 11.5 0 1 0 0 23 11.5 11.5 0 0 0 0-23Z','M16 4.5a11.5 11.5 0 1 0 0 23 11.5 11.5 0 0 0 0-23ZM4.5 16h23M16 4.5c3.3 3.2 5 7 5 11.5s-1.7 8.3-5 11.5c-3.3-3.2-5-7-5-11.5s1.7-8.3 5-11.5Z'],
+     market:['#5847cc','#a6378a','M4 7.5 10 4l6 3.5v7L10 18 4 14.5Zm12 10 6-3.5 6 3.5v7L22 28l-6-3.5Z','M4 7.5 10 4l6 3.5v7L10 18 4 14.5Zm12 10 6-3.5 6 3.5v7L22 28l-6-3.5ZM4 7.5 10 11l6-3.5M10 11v7M16 17.5l6 3.5 6-3.5M22 21v7M21 5v6m-3-3h6M7 22v5m-2.5-2.5h5'],
+@@ -103,6 +103,7 @@
+     circuits:['#126b92','#5348c5','M10 8h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z','M10 8h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Zm1-4v4m5-4v4m5-4v4m-10 16v4m5-4v4m5-4v4M4 11h4m-4 5h4m-4 5h4m16-10h4m-4 5h4m-4 5h4m-9-8-5 4h3l-1 3'],
+     taperelay:['#4059ce','#0a897d','M9 13h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3Z','M9 13h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3Zm1 0V9a6 6 0 0 1 12 0v4M16 19v3m-3-2h-2m10 0h-2'],
+     tapetape:['#5147c6','#168a8c','M7 5h18a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-9l-7 5v-5H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Z','M7 5h18a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3h-9l-7 5v-5H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm3 9h.1m5.9 0h.1m5.9 0h.1'],
++    tapegit:['#5447d6','#207ebd','M8 8h2v16H8Z','M9 5a3 3 0 1 0 0 6 3 3 0 1 0 0-6ZM23 5a3 3 0 1 0 0 6 3 3 0 1 0 0-6ZM9 21a3 3 0 1 0 0 6 3 3 0 1 0 0-6ZM9 11v10m14-10c0 9-14 3-14 10'],
+     relayVideo:['#574ec4','#168a8c','M8 6h16a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4Z','M8 6h16a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4Zm5 5 8 5-8 5Z'],
+     test1:['#574ec4','#a44280','M16 4 27 12 16 28 5 12Z','M16 4 27 12 16 28 5 12 16 4ZM5 12h22M16 4l-4 8 4 16 4-16-4-8Z'],
+     shop:['#7155c5','#168a8c','M6 12.5 9 5h14l3 7.5V27H6Z','M6 15v12h20V15M5 12l3.5-7h15l3.5 7v1a3 3 0 0 1-5.5 1.7 3 3 0 0 1-5.5 0 3 3 0 0 1-5.5 0A3 3 0 0 1 5 13ZM12.5 27v-7h7v7'],
+@@ -265,6 +266,7 @@
+   function hubHTML(){
+     if(hub==='market')return '<div class="to-tapeout-market" data-tapeout-market></div>';
+     if(hub==='test1')return test1HTML();
++    if(hub==='tapegit')return '<section data-to-tapegit aria-label="TapeGit"><p role="status">TapeGit…</p></section>';
+     if(hub==='shop')return '<section class="to-tape-shop" data-to-shop><p role="status">正在打开 Tape 小店…</p></section>';
+     if(hub==='container')return `<section class="to-tool-detail"><div class="to-tool-identity">${toIcon('box')}<div><h2>一键开通容器</h2><p>一笔付款完成铸造、流片和开通。</p></div></div>${guest()?guestLogin('登录后开通容器'):'<div data-to-container-checkout><p role="status">正在读取容器报价…</p></div>'}<button class="secondary mt-5" data-to="container-reader">核验已有容器</button></section>`;
+     if(hub==='tapesend')return guest()
+@@ -361,12 +363,22 @@
+     if(!box?.isConnected)return;
+     const previousTapeSend=box.querySelector('[data-to-tapesend]'),previousCheckout=box.querySelector('[data-to-container-checkout]');
+     const previousMarket=box.querySelector('[data-tapeout-market]'),previousShop=box.querySelector('[data-to-shop]');
+-    const tabs=hubSections.map(([id,label])=>`<button type="button" class="to-hub-tab" ${dialogSections.has(id)?`data-to="open-${id}" aria-haspopup="dialog"`:`data-to-hub="${id}" aria-pressed="${hub===id}"`}>${hubMark(id)}<span>${label}</span></button>`).join('');
+-    const navigation=`${tabs}<button type="button" class="to-hub-tab" data-view="shorts">${hubMark('relayVideo')}<span>TapeRelay视频</span></button>`;
+-    box.innerHTML=`<div class="to-workspace"><header class="to-workspace-heading"><h1>TapeOut</h1>${hub==='market'||hub==='shop'?'':'<button class="secondary" data-to="refresh">刷新</button>'}</header><p class="inline-error" data-to-error role="alert" ${notice?'':'hidden'}>${esc(notice)}</p><nav class="to-hub-nav" aria-label="TapeOut 版块">${navigation}</nav>${hubHTML()}</div>`;
++    const previousGit=box.querySelector('[data-to-tapegit]');
++    const navigation=hubSections.map(([id,label])=>`<button type="button" class="to-hub-tab" ${id==='relayVideo'?'data-view="shorts"':dialogSections.has(id)?`data-to="open-${id}" aria-haspopup="dialog"`:`data-to-hub="${id}" aria-pressed="${hub===id}"`}>${hubMark(id)}<span>${label}</span></button>`).join('');
++    box.innerHTML=`<div class="to-workspace"><header class="to-workspace-heading"><h1>TapeOut</h1>${hub==='market'||hub==='shop'||hub==='tapegit'?'':'<button class="secondary" data-to="refresh">刷新</button>'}</header><p class="inline-error" data-to-error role="alert" ${notice?'':'hidden'}>${esc(notice)}</p><nav class="to-hub-nav" aria-label="TapeOut 版块">${navigation}</nav>${hubHTML()}</div>`;
+     const market=box.querySelector('[data-tapeout-market]');
+     if(market&&previousMarket)market.replaceWith(previousMarket);
+     else if(market)openMarketHost(market);
++    const git=box.querySelector('[data-to-tapegit]');
++    if(git&&previousGit)git.replaceWith(previousGit);
++    else if(git){
++      const t=epoch;
++      void import('/tapegit-center.mjs').then(client=>{
++        if(alive(t)&&git.isConnected){gitClient=client;client.mount(git,{guest:guest()});}
++      }).catch(()=>{
++        if(alive(t)&&git.isConnected)git.innerHTML='<button type="button" class="secondary" data-to-hub="tapegit">↻ TapeGit</button>';
++      });
++    }else if(previousGit)gitClient?.unmount(previousGit);
+     const shop=box.querySelector('[data-to-shop]');
+     if(shop&&previousShop)shop.replaceWith(previousShop);
+     else if(shop){
+@@ -405,7 +417,7 @@
+   async function reload(t){if(guest())return;const values=await Promise.all([api('GET','status'),api('GET','projects'),window.TapeCircle.api('GET','/runtime').catch(()=>null)]);if(!alive(t))return;status=values[0];projects=values[1].projects;serviceCapabilities=values[2]?.capabilities||null;render();}
+   async function loadHub(project=''){
+     const ecosystem=hub==='ecosystem'&&(project||!eco.loaded&&!eco.editor&&!eco.detail);
+-    if(hub==='market'||hub==='shop'||(!ecosystem&&(guest()||status)))return;
++    if(hub==='market'||hub==='shop'||hub==='tapegit'||(!ecosystem&&(guest()||status)))return;
+     await run(async t=>{
+       if(!guest()&&!status)await reload(t);
+       if(!alive(t)||!ecosystem||hub!=='ecosystem')return;
+@@ -436,7 +448,7 @@
+       if(next==='market'&&hub==='market'){setHub(next);return;}
+       const editor=box.querySelector('form[data-to-form="ecosystem-save"]');
+       if(editor&&eco.editor)eco.editor={...eco.editor,...readEcosystemForm(new FormData(editor))};
+-      const pageChange=next==='market'||hub==='market'||next==='shop'||hub==='shop';
++      const pageChange=next==='market'||hub==='market'||next==='shop'||hub==='shop'||next==='tapegit'||hub==='tapegit';
+       if(!setHub(next))return;
+       render();scrollHubTop();
+       if(pageChange)box.querySelector(`[data-to-hub="${hub}"]`)?.focus({preventScroll:true});
