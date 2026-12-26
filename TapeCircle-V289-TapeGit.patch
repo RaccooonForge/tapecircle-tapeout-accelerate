@@ -1,0 +1,825 @@
+TapeCircle V289 | TapeGit 大项目自动分包
+
+基于 RaccooonForge/tapecircle-tapeout-accelerate 的 V288 公开源码。
+从原始源码包开始时，请按顺序应用 V286、V287、V288 补丁，再应用本补丁。
+已有 V288 的用户只需将本补丁放在 TapeCircle 目录旁边，在该目录内运行以下命令。
+
+    git -c core.whitespace=cr-at-eol,-blank-at-eof apply --check ../TapeCircle-V289-TapeGit.patch
+    git -c core.whitespace=cr-at-eol,-blank-at-eof apply ../TapeCircle-V289-TapeGit.patch
+
+本次只更新 TapeGit 的四个浏览器模块和一份样式表。已有 V288 构建的用户刷新页面即可。
+如果有尚未完成的发布，请先在原页面核对进度并完成发布，再刷新页面。
+首次构建请按 V287 补丁中的步骤安装依赖并构建前端。
+
+打开 /tapeout?section=tapegit，选择文件夹、ZIP 或文件，预览改动和费用。
+只上传改动，较大的项目会自动分包。单个文件压缩打包后仍需放入一个 8.4 MB 的链上包。
+分包后可能需要多次钱包确认。请核对费用及文件内容，链上发布的内容会永久公开。
+
+diff --git a/public/tapegit-center.mjs b/public/tapegit-center.mjs
+index c0320a90eea5b3eee6a7886df7e3e01c0748fde1..44f5483f7088524f86f47e54cded7770d4290d42 100644
+--- a/public/tapegit-center.mjs
++++ b/public/tapegit-center.mjs
+@@ -1,12 +1,12 @@
+ // All project contents stay in this view's memory until the owner chooses to publish.
+-import {readProject} from './tapegit-files.mjs';
++import {readProject,importLimits} from './tapegit-files.mjs';
+ import {buildPack,readHead} from './tapegit-pack.mjs';
+ import {inspectRepo,quoteUpload,publishRepo,changeApprovalMode} from './tapegit-chain.mjs';
+ 
+ const views=new WeakMap();
+ const tr=(zh,en)=>document.documentElement.lang?.toLowerCase().startsWith('en')?en:zh;
+ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+-const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':(n/1048576).toFixed(2)+' MiB';
++const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':Number((n/1048576).toFixed(2))+' MiB';
+ const okb=n=>`${n/10n**18n}.${(n%10n**18n).toString().padStart(18,'0').replace(/0+$/,'')||'0'} OKB`;
+ const fail=(zh,en)=>{throw Object.assign(new Error(zh),{en});};
+ const short=a=>a.slice(0,8)+'…'+a.slice(-6);
+@@ -44,6 +44,7 @@ export function mount(host,{guest=false}={}){
+   let wallet=null,owner='',options=[],target='',manual=false,project=null,title='',autoReadme=false;
+   let plan=null,receipt='',quote=null,problem='',info='',busy='',progress='',unchanged=false;
+   let revision=0,running=false,partial=false;
++  const listsById=new Map(),pageSize=80;
+   function resetPlan(){plan=null;quote=null;partial=false;unchanged=false;problem=info=progress='';}
+   function disconnect(){
+     wallet?.removeListener?.('accountsChanged',changed);
+@@ -75,11 +76,28 @@ export function mount(host,{guest=false}={}){
+       <p>${tr('拖入 ZIP 或文件，或从设备中选择','Drop a ZIP or files here, or choose from your device')}</p>
+       <div class="tg-actions">${button('folder',icon('folder')+tr('选择文件夹','Choose folder'),true)}${button('files',icon('file')+tr('选择 ZIP 或文件','ZIP or files'))}</div>
+       <input type="file" hidden multiple webkitdirectory data-pick="folder"><input type="file" hidden multiple data-pick="files">
+-    </div><p class="tg-limits">${tr('最多 500 个文件 · 解压后不超过 8 MiB · 单次打包不超过 1 MiB','Up to 500 files · 8 MiB unpacked · 1 MiB per packed update')}</p>`;
++    </div><details class="tg-limits">
++      <summary>${tr('大项目自动分包 · 查看上传说明','Large projects split automatically · Upload details')}</summary>
++      <p>${tr(`每次可选 ${importLimits.files} 个文件，解压后合计不超过 ${size(importLimits.bytes)}，ZIP 不超过 ${size(importLimits.archive)}。`,`Select up to ${importLimits.files} files, ${size(importLimits.bytes)} unpacked, or a ZIP up to ${size(importLimits.archive)} within the same unpacked limit.`)}</p>
++      <p>${tr('仅上传改动。单个文件压缩后须能放入一个 8.4 MB 的链上包。发布前会显示费用和钱包确认次数。','Only changes are uploaded. Each compressed file must fit in one 8.4 MB pack. Review fees and wallet approvals before publishing.')}</p>
++    </details>`;
++  }
++  function rowsAt(rows,start){
++    return rows.slice(start,start+pageSize).map(([path,hint])=>`<li><bdi>${esc(path)}</bdi><small>${esc(hint)}</small></li>`).join('');
++  }
++  function pager(rows,start){
++    return `<div class="tg-pager">
++      ${button('prev',tr('上一页','Previous'),false,!start)}
++      <span aria-live="polite">${start+1}–${Math.min(start+pageSize,rows.length)} / ${rows.length}</span>
++      ${button('next',tr('下一页','Next'),false,start+pageSize>=rows.length)}
++    </div>`;
+   }
+   function fileList(rows,label,open=false){
+     if(!rows.length)return '';
+-    return `<details ${open?'open':''}><summary>${label} (${rows.length})</summary><ul class="tg-list">${rows.map(([path,hint])=>`<li><bdi>${esc(path)}</bdi><small>${esc(hint)}</small></li>`).join('')}</ul></details>`;
++    const id=listsById.size;
++    listsById.set(id,{rows,start:0});
++    return `<details data-list="${id}" ${open?'open':''}><summary>${label} (${rows.length})</summary>
++      <ul class="tg-list">${rowsAt(rows,0)}</ul>${rows.length>pageSize?pager(rows,0):''}</details>`;
+   }
+   function selection(){
+     const {files,skipped,blocked,bytes,name}=project;
+@@ -132,7 +150,8 @@ export function mount(host,{guest=false}={}){
+     return `<div class="tg-section">
+       <div class="tg-row"><h3>${repo.head?tr('更新已有项目','Update project'):tr('首次发布','First publication')}</h3>
+       ${link(repoURL(repo.circuit),repo.circuit+'.tape')}</div>
+-      <p>${esc(repo.branch.slice(11))} · ${size(pack.bytes.length)} · X Layer · <bdi>${esc(short(owner))}</bdi></p>
++      <p>${esc(repo.branch.slice(11))} · ${size(pack.size)} · X Layer · <bdi>${esc(short(owner))}</bdi></p>
++      ${pack.packs.length>1?`<p>${tr(`已自动分成 ${pack.packs.length} 个包。全部上传后，仓库会显示为一次提交。`,`Split into ${pack.packs.length} packs. They appear as one commit when the upload finishes.`)}</p>`:''}
+       ${quote?`${approvalOptions(quote)}<dl>
+         <div><dt>${tr('预计钱包确认','Estimated approvals')}</dt><dd>${quote.approvals} ${tr('次','approval'+(quote.approvals===1?'':'s'))}${quote.batch?` · ${quote.count} ${tr('项操作','calls')}`:''}</dd></div>
+         <div><dt>${quote.mode==='wallet'?tr('预计网络费','Estimated network fee'):tr('预计网络费上限','Estimated maximum network fee')}</dt><dd>${okb(quote.networkFee)}</dd></div>
+@@ -149,6 +168,7 @@ export function mount(host,{guest=false}={}){
+   }
+   function render(){
+     if(!host.isConnected||lifetime.signal.aborted)return;
++    listsById.clear();
+     let body;
+     if(receipt)body=`<div class="tg-success"><div>${icon('check')}</div><h3>${tr('已发布到 TapeGit','Published on TapeGit')}</h3>
+       <p>${link(receipt,esc(receipt))}</p><div class="tg-actions">${button('copy',tr('复制项目链接','Copy link'),true)}${button('reset',tr('发布其他项目','Publish another project'))}</div></div>`;
+@@ -182,11 +202,20 @@ export function mount(host,{guest=false}={}){
+       running=false;busy='';render();
+     }
+   }
++  function reportFiles(check,label){
++    return ({done,total})=>{
++      check();
++      const bar=host.querySelector('.tg-busy progress');
++      if(!bar||!total)return;
++      bar.max=total;bar.value=done;
++      host.querySelector('[data-progress]').textContent=`${label} · ${done} / ${total}`;
++    };
++  }
+   function select(list){
+     if(!list.length)return;
+     return run(tr('正在本机检查文件…','Checking files locally…'),async(_,check)=>{
+       resetPlan();project=null;
+-      const result=await readProject(list);
++      const result=await readProject(list,reportFiles(check,tr('检查文件','Checking files')),lifetime.signal);
+       check();project=result;
+       autoReadme=![...result.files.keys()].some(name=>/^readme(?:[.][^/]+)?$/i.test(name));
+       title='';
+@@ -234,9 +263,12 @@ export function mount(host,{guest=false}={}){
+       if(extra.blocked.length||!extra.files.size)fail('请检查项目名称，避免包含敏感信息。','Check the project name for sensitive information.');
+       files.set('README.md',new TextEncoder().encode('# '+title.trim()+'\n'));
+     }
+-    const pack=await buildPack(files,base,repo.head?'Update project':'Initial commit');
++    const pack=await buildPack(files,base,repo.head?'Update project':'Initial commit',undefined,
++      reportFiles(check,tr('打包改动','Packing changes')));
+     check();
+     if(!pack){unchanged=true;return;}
++    host.querySelector('.tg-busy progress')?.removeAttribute('value');
++    host.querySelector('[data-progress]').textContent=tr('正在核对链上进度和费用…','Checking upload progress and fees…');
+     plan={repo,pack,generated,kept:(base?.files.size||0)-pack.changed.length};
+     await refresh(provider,check);
+   }
+@@ -272,6 +304,19 @@ export function mount(host,{guest=false}={}){
+     }
+     const action=e.target.closest('button[data-tg]')?.dataset.tg;
+     if(!action||running)return;
++    if(action==='prev'||action==='next'){
++      const panel=e.target.closest('details[data-list]'),state=listsById.get(Number(panel?.dataset.list));
++      if(!panel||!state)return;
++      const start=state.start+(action==='next'?pageSize:-pageSize);
++      if(start<0||start>=state.rows.length)return;
++      state.start=start;
++      const list=panel.querySelector('.tg-list');
++      list.innerHTML=rowsAt(state.rows,start);list.scrollTop=0;
++      panel.querySelector('.tg-pager').outerHTML=pager(state.rows,start);
++      const pagerButton=panel.querySelector(`[data-tg="${action}"]:enabled`)||panel.querySelector('.tg-pager button:enabled');
++      pagerButton?.focus({preventScroll:true});
++      return;
++    }
+     if(action==='files'||action==='folder'){host.querySelector(`[data-pick="${action}"]`).click();return;}
+     if(action==='reset'){if(receipt)disconnect();project=null;receipt='';title='';resetPlan();render();}
+     if(action==='manual'){manual=!manual;target=manual?'':options[0];problem='';render();}
+diff --git a/public/tapegit-chain.mjs b/public/tapegit-chain.mjs
+index bae718ee9d416c81ef9f0e140eba8ccc7cf258b3..6e5d61172312b1eb1642721635afca0062638138 100644
+--- a/public/tapegit-chain.mjs
++++ b/public/tapegit-chain.mjs
+@@ -5,7 +5,8 @@ const OPENER='0x536add8f30f03b69f6fbf29d425a816a0dc50106';
+ const SITE='0xd6efb7adcc9c83dc4924ad56f6a8e4e969b9adb6';
+ const REFS='0x29a46c3c3a29065551e6ae7fc3070fc600db9adb';
+ const INDEX='objects/info/packs', PACK='objects/pack/', MIME='application/x-git-packed-objects';
+-const CHUNK=24000, MAX_PACK=1048576, MAX_READ=24*1024*1024, MAX_FILES=128;
++// The registry limits each stored file, not the whole Git commit.
++const CHUNK=24000, MAX_PACK=350*CHUNK, MAX_READ=96*1024*1024, MAX_PACKS=256;
+ const hex40=/^[a-f0-9]{40}$/, packName=/^pack-[0-9a-f]{40}\.pack$/, txHash=/^0x[a-fA-F0-9]{64}$/;
+ const lower=s=>String(s??'').toLowerCase();
+ const address=s=>/^0x[0-9a-f]{40}$/.test(s)&&!/^0x0+$/.test(s);
+@@ -144,7 +145,7 @@ async function refs(provider,c){
+ async function info(provider,c,path){
+   const raw=await call(provider,SITE,'6c609107',c,enc.encode(path));
+   const size=uint(raw),chunks=uint(raw,128);
+-  if(size>350*CHUNK||chunks>350)tooBig();
++  if(size>MAX_PACK||chunks>350)tooBig();
+   const sha=field(raw,64),type=stringField(raw,32);
+   if(!chunks&&(size||type||!/^0+$/.test(sha)))invalid();
+   return {size,chunks,sha,type};
+@@ -161,7 +162,7 @@ async function readIndex(provider,c){
+   if(m.chunks!==1||m.type!=='text/plain'||!m.size||m.size>CHUNK)invalid();
+   const index=decode(await readBytes(provider,c,INDEX,m));
+   if(!index.endsWith('\n')||!/^(\x50 pack-[0-9a-f]{40}\.pack\n)+$/.test(index))invalid();
+-  if(index.length/53>MAX_FILES)tooBig();
++  if(index.length/53>MAX_PACKS)tooBig();
+   return index;
+ }
+ async function loadObjects(provider,c,index){
+@@ -226,26 +227,50 @@ async function receipt(provider,repo,hash,to,poll){
+   }
+ }
+ 
+-// The confirmed byte prefix, index and remote branch determine the next step.
+-// Always re-read them after a rejection or timeout, never re-submit blindly.
+-async function observe(provider,repo,target,checkContent){
+-  const {c,path,sha,bytes}=target;
+-  const [state,index,m]=await Promise.all([
+-    refs(provider,c),readIndex(provider,c),info(provider,c,path),rights(provider,repo)
+-  ]);
+-  if(state.branch!==repo.branch||![repo.head,target.head].includes(state.head)||
+-     ![repo.index,target.index].includes(index))stale();
+-  if(state.pointer!==repo.pointer&&!(state.pointer===repo.branch&&state.head===target.head))stale();
++// Quote a single branch update. Parts are complete immutable Git packs. Only
++// their index is published once, after every new object is available.
++function partsOf(pack){
++  if(!pack)return [];
++  if(!Array.isArray(pack.packs))return [pack];
++  const parts=pack.packs;
++  if(parts.length===1){
++    if(pack.bytes!==undefined&&pack.bytes!==parts[0]?.bytes)return [];
++    if(pack.packName!==undefined&&pack.packName!==parts[0]?.packName)return [];
++  }else if(pack.bytes!==undefined||pack.packName!==undefined)return [];
++  return parts;
++}
++
++async function inspectPart(provider,c,part,checkContent){
++  const {path,sha,bytes,total}=part;
++  const m=await info(provider,c,path);
+   if(m.chunks){
+-    if(m.type!==MIME||m.sha!==sha||m.chunks>target.total||m.size!==Math.min(m.chunks*CHUNK,bytes.length))stale();
++    if(m.type!==MIME||m.sha!==sha||m.chunks>total||m.size!==Math.min(m.chunks*CHUNK,bytes.length))stale();
+     if(checkContent){
+-      const data=await readBytes(provider,c,path,m,m.chunks<target.total);
++      const data=await readBytes(provider,c,path,m,m.chunks<total);
+       if(!equal(bytes.subarray(0,m.size),data))stale();
+     }
+   }
+-  if(index===target.index&&m.chunks!==target.total)invalid();
++  return m.chunks;
++}
++
++// Read only the current pack(s) between writes. At resume, before publishing
++// the index/refs, and after completion, verify every pack against its bytes.
++async function observe(provider,repo,target,checkContent,scope=null){
++  const {c,parts}=target;
++  const [state,index]=await Promise.all([refs(provider,c),readIndex(provider,c),rights(provider,repo)]);
++  if(state.branch!==repo.branch||![repo.head,target.head].includes(state.head)||
++     ![repo.index,target.index].includes(index))stale();
++  if(state.pointer!==repo.pointer&&!(state.pointer===repo.branch&&state.head===target.head))stale();
+   if(state.head===target.head&&index!==target.index)invalid();
+-  return {...state,index,chunks:m.chunks};
++  const selected=scope??parts.map((_,i)=>i),chunks=[];
++  for(let start=0;start<selected.length;start+=3){
++    await Promise.all(selected.slice(start,start+3).map(async i=>{
++      const part=parts[i];
++      chunks[i]=await inspectPart(provider,c,part,checkContent);
++      if(index.includes(part.line)&&chunks[i]!==part.total)invalid();
++    }));
++  }
++  return {...state,index,chunks};
+ }
+ 
+ async function prepare(provider,repo,pack){
+@@ -254,22 +279,39 @@ async function prepare(provider,repo,pack){
+   const p=pending.get(repo.container);
+   if(p?.id)await batchReceipt(provider,repo,p.id,false);
+   else if(p)await receipt(provider,repo,p.hash,p.to,false);
+-  const {head,packName:name}=pack;
+-  if(!hex40.test(head)||/^0+$/.test(head)||!(pack.bytes instanceof Uint8Array))invalid();
+-  if(pack.bytes.length>MAX_PACK)tooBig();
+-  const bytes=new Uint8Array(pack.bytes);
+-  await validPack(name,bytes);
+-  const line='P '+name+'\n', index=repo.index.includes(line)?repo.index:repo.index+line;
+-  if(index.length>MAX_FILES*53)tooBig();
+-  if(!repo.head&&repo.index&&repo.index!==line)invalid();
+-  const target={c:asWord(repo.container),path:PACK+name,head,bytes,sha:await sha256(bytes),total:Math.ceil(bytes.length/CHUNK),index};
++  const head=pack?.head, input=partsOf(pack);
++  if(!hex40.test(head)||/^0+$/.test(head)||!input.length)invalid();
++  if(input.length>MAX_PACKS)tooBig();
++  const names=new Set(),parts=[];
++  let index=repo.index,stored=repo.packs.reduce((n,b)=>n+b.length,0);
++  for(const part of input){
++    const name=part?.packName;
++    if(!packName.test(name)||names.has(name)||!(part.bytes instanceof Uint8Array))invalid();
++    names.add(name);
++    if(part.bytes.length>MAX_PACK)tooBig();
++    const line='P '+name+'\n';
++    if(!index.includes(line)){
++      index+=line;
++      stored+=part.bytes.length;
++    }
++    if(stored>MAX_READ||index.length>MAX_PACKS*53)tooBig();
++    const bytes=new Uint8Array(part.bytes);
++    await validPack(name,bytes);
++    parts.push({line,path:PACK+name,bytes,sha:await sha256(bytes),total:Math.ceil(bytes.length/CHUNK)});
++  }
++  if(!repo.head&&repo.index&&repo.index!==parts.map(part=>part.line).join(''))invalid();
++  const target={c:asWord(repo.container),head,parts,index};
+   const before=await observe(provider,repo,target,true);
+-  const {c,path,sha}=target,steps=[];
+-  for(let i=before.chunks;i<target.total;i++){
+-    const data=bytes.subarray(i*CHUNK,(i+1)*CHUNK);
+-    steps.push({step:'pack',to:SITE,gas:chunkGas(data.length,path.length),
+-      data:i===0?encode('fab2ed82',c,enc.encode(path),enc.encode(MIME),sha,data)
+-                :encode('e2b51347',c,enc.encode(path),word(i),data)});
++  const {c}=target,steps=[];
++  for(const [part,{path,sha,bytes,total}] of parts.entries()){
++    for(let i=before.chunks[part];i<total;i++){
++      const data=bytes.subarray(i*CHUNK,(i+1)*CHUNK);
++      // Keep only slices for the estimate. Encode a batch just before signing
++      // instead of retaining a second hex copy of the whole project.
++      steps.push({step:'pack',part,to:SITE,gas:chunkGas(data.length,path.length),
++        get data(){return i===0?encode('fab2ed82',c,enc.encode(path),enc.encode(MIME),sha,data)
++                                :encode('e2b51347',c,enc.encode(path),word(i),data);}});
++    }
+   }
+   if(before.index!==index){
+     const data=enc.encode(index);
+@@ -401,12 +443,13 @@ function pricePlan(plan,mode){
+   return q;
+ }
+ 
+-async function checkProgress(provider,repo,target,expected,checkContent){
++async function checkProgress(provider,repo,target,expected,checkContent,scope=null){
+   // Wallet RPCs can route the next read to a node one block behind the receipt.
+   for(let attempt=0;attempt<3;attempt++){
+     try{
+-      const actual=await observe(provider,repo,target,checkContent);
+-      if(['chunks','head','pointer','index'].some(k=>expected[k]!==actual[k]))stale();
++      const actual=await observe(provider,repo,target,checkContent,scope);
++      if(['head','pointer','index'].some(k=>expected[k]!==actual[k])||
++         actual.chunks.some((n,i)=>n!==expected.chunks[i]))stale();
+       return;
+     }catch(error){
+       if(attempt===2||error.code===4001)throw error;
+@@ -417,10 +460,12 @@ async function checkProgress(provider,repo,target,expected,checkContent){
+ 
+ export async function publishRepo(repo,pack,provider,quote,onProgress=()=>{}){
+   const plan=quotes.get(quote);
+-  if(!plan||plan.repo!==repo||plan.target.head!==pack.head||plan.target.path!==PACK+pack.packName||
+-    !(pack.bytes instanceof Uint8Array)||!equal(plan.target.bytes,pack.bytes))refresh();
++  const input=partsOf(pack);
++  if(!plan||plan.repo!==repo||plan.target.head!==pack?.head||input.length!==plan.target.parts.length||
++    plan.target.parts.some((part,i)=>part.path!==PACK+input[i]?.packName||
++      !(input[i]?.bytes instanceof Uint8Array)||!equal(part.bytes,input[i].bytes)))refresh();
+   if(writing.has(repo.container))busy();
+-  const {before,target,steps,groups,unit}=plan,total=steps.length,expected={...before};
++  const {before,target,steps,groups,unit}=plan,total=steps.length,expected={...before,chunks:[...before.chunks]};
+   let done=0,hash='',approved=0;
+   const report=step=>onProgress({step,done,total,hash,approved,approvals:groups.length});
+   writing.add(repo.container);
+@@ -431,7 +476,9 @@ export async function publishRepo(repo,pack,provider,quote,onProgress=()=>{}){
+     let budget=quote.fee;
+     for(const group of groups){
+       const first=group[0],combined=group.length>1,step=combined?'batch':first.step;
+-      await checkProgress(provider,repo,target,expected,combined||done===0||step==='index');
++      const finalize=group.some(item=>item.step!=='pack');
++      const scope=finalize||!done?null:[...new Set(group.map(item=>item.part))];
++      await checkProgress(provider,repo,target,expected,combined||!done||finalize,scope);
+       const [price,balance]=await Promise.all([rpc(provider,'eth_gasPrice'),rpc(provider,'eth_getBalance',[repo.owner,'latest'])]);
+       if(num(price)>quote.gasPrice)refresh();
+       if(num(balance)<budget)funds();
+@@ -469,7 +516,7 @@ export async function publishRepo(repo,pack,provider,quote,onProgress=()=>{}){
+       }
+       budget-=gas*quote.gasPrice;
+       for(const item of group){
+-        if(item.step==='pack')expected.chunks++;
++        if(item.step==='pack')expected.chunks[item.part]++;
+         if(item.step==='index')expected.index=target.index;
+         if(item.step==='ref')expected.head=target.head;
+         if(item.step==='head')expected.pointer=repo.branch;
+diff --git a/public/tapegit-files.mjs b/public/tapegit-files.mjs
+index 5336b02a50b97e84fb0d91b5452a3b69c3c0b413..95e313853f36df0a05ace8f91e32556acac4a590 100644
+--- a/public/tapegit-files.mjs
++++ b/public/tapegit-files.mjs
+@@ -1,15 +1,17 @@
+ // Client-side only. Never return credential values or snippets, even in errors.
+-const MAX_FILES = 500;
+-const MAX_BYTES = 8 * 1024 * 1024;
+-const MAX_ENTRIES = 16384; // Includes directories and discarded dependency files.
+-const MAX_ARCHIVE = 12 * 1024 * 1024;
++const MiB = 1024 * 1024;
++export const importLimits = Object.freeze({
++  files:8192, bytes:64*MiB, archive:80*MiB,
++  entries:32768 // Includes directories and discarded dependency files.
++});
+ const utf8 = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
+ const encoder = new TextEncoder();
+ const fail = (zh, en) => { throw Object.assign(new Error(zh), {en}); };
+ const invalidZip = () => fail('ZIP 文件损坏或格式不支持，请重新压缩。', 'Invalid or unsupported ZIP. Recreate the archive.');
+ const badPath = () => fail('文件路径不安全或过长，请检查文件名和目录。', 'Unsafe or overly long project path. Check file and folder names.');
+ const duplicate = () => fail('文件或目录重名，请检查大小写和重复路径。', 'Duplicate or conflicting file paths. Check spelling and case.');
+-const tooLarge = () => fail('项目最多 500 个文件，解压后合计不超过 8 MiB。', 'Choose up to 500 files and 8 MiB of uncompressed source.');
++const tooManyFiles = () => fail(`可发布文件超过 ${importLimits.files} 个，请移除无关文件或分批选择。`, `Over ${importLimits.files} files. Remove unrelated files or select smaller batches.`);
++const tooLarge = () => fail(`解压后的项目超过 ${importLimits.bytes/MiB} MiB，请移除无关文件或分批选择。`, `Uncompressed files exceed ${importLimits.bytes/MiB} MiB. Remove unrelated files or select smaller batches.`);
+ const tooMany = () => fail('目录条目过多，请先移除依赖和缓存目录。', 'Too many entries. Remove dependency and cache directories first.');
+ 
+ const ignoredDirs = new Set([
+@@ -79,10 +81,16 @@ function checkText(text) {
+   }
+ }
+ 
+-function checkData(data) {
++function checkLatin(data) {
+   const latin = new TextDecoder('latin1').decode(data);
+   if (magic.test(latin) || (data[0]===31 && data[1]===139)) return executable;
+-  const reason = checkText(latin);
++  return checkText(latin);
++}
++
++function checkData(data) {
++  // Scan the entire file, even for large imports. Keep decoded representations
++  // out of scope before trying another encoding.
++  const reason = checkLatin(data);
+   if (reason) return reason;
+   // Text saved by an editor may be UTF-16. NUL bytes are never a reason to bypass checks.
+   if (data.includes(0)) {
+@@ -132,7 +140,15 @@ async function unpack(compressed,method,size,crc) {
+     let stream;
+     try { stream=new DecompressionStream('deflate-raw'); }
+     catch { fail('浏览器不支持解压，请先解压并选择文件夹。', 'ZIP decompression is unavailable. Unzip and select the folder instead.'); }
+-    const reader=new Blob([compressed]).stream().pipeThrough(stream).getReader();
++    // Bound the compressed input per pull, including for a malicious ZIP with
++    // understated sizes. Abort as soon as the declared output is exceeded.
++    let offset=0;
++    const reader=new ReadableStream({pull(controller){
++      if (offset===compressed.length) return controller.close();
++      const part=compressed.subarray(offset,offset+8192);
++      controller.enqueue(part);
++      offset+=part.length;
++    }}).pipeThrough(stream).getReader();
+     bytes=new Uint8Array(size);
+     let pos=0;
+     try {
+@@ -154,7 +170,7 @@ async function unpack(compressed,method,size,crc) {
+   return method===0 ? bytes.slice() : bytes;
+ }
+ 
+-function zipEntries(buf) {
++function zipEntries(buf, parsePath) {
+   const view=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);
+   const u16=off=>view.getUint16(off,true), u32=off=>view.getUint32(off,true);
+   let end=buf.length-22;
+@@ -162,7 +178,7 @@ function zipEntries(buf) {
+   while (end>=min && (u32(end)!==0x06054b50 || end+22+u16(end+20)!==buf.length)) end--;
+   if (end<min || u32(end+4)!==0 || u16(end+8)!==u16(end+10)) invalidZip();
+   const count=u16(end+10), start=u32(end+16);
+-  if (count>MAX_ENTRIES) tooMany();
++  if (count>importLimits.entries) tooMany();
+   if (start+u32(end+12)!==end) invalidZip();
+   const entries=[],ranges=[];
+   let p=start;
+@@ -186,7 +202,7 @@ function zipEntries(buf) {
+     if (offset+packed>start || !raw.every((b,j)=>b===buf[local+30+j])) invalidZip();
+     ranges.push([local,offset+packed]);
+     if (!(directory && /^[.][\\/]$/.test(name))) {
+-      entries.push({parts:partsOf(name,directory),directory,size,
++      entries.push({parts:parsePath(name,directory),directory,size,
+         read:()=>unpack(buf.subarray(offset,offset+packed),method,size,crc)});
+     }
+     p=next;
+@@ -205,29 +221,31 @@ async function readBlob(file) {
+   fail('读取失败，请重新选择文件。', 'Could not read a file. Select the project again.');
+ }
+ 
+-export async function readProject(input) {
+-  const list=Array.from(input||[]);
+-  if (!list.length) fail('请选择项目文件、文件夹或 ZIP。', 'Select project files, a folder or a ZIP.');
+-  if (list.length>MAX_ENTRIES) tooMany();
++async function readLocal(list,paths,onProgress,signal) {
++  let segments=0;
++  const parsePath=(raw,directory)=>{
++    const parts=partsOf(raw,directory);
++    if ((segments+=parts.length)>128*1024) tooMany();
++    return parts;
++  };
+   const first=list[0];
+-  const zip=list.length===1 && !first.webkitRelativePath && /\.zip$/i.test(first.name);
++  const zip=list.length===1 && !paths[0] && /\.zip$/i.test(first.name);
+   let entries;
+   if (zip) {
+-    if (first.size>MAX_ARCHIVE) fail('ZIP 超过 12 MiB，请先移除无关文件。','ZIP exceeds 12 MiB. Remove unrelated files first.');
++    if (first.size>importLimits.archive) fail(`ZIP 超过 ${importLimits.archive/MiB} MiB，请解压后选择项目文件夹。`,`ZIP exceeds ${importLimits.archive/MiB} MiB. Unzip and select the project folder instead.`);
+     const buf=await readBlob(first);
+-    try { entries=zipEntries(buf); }
++    try { entries=zipEntries(buf,parsePath); }
+     catch (error) {
+       if (error?.en) throw error;
+       invalidZip();
+     }
+   } else {
+-    entries=list.map(file=>({parts:partsOf(file.webkitRelativePath||file.name),size:file.size,read:()=>readBlob(file)}));
++    entries=list.map((file,i)=>({parts:parsePath(paths[i]||file.name),size:file.size,read:()=>readBlob(file)}));
+   }
+   const files=new Map(),skipped=[],blocked=[],seen=new Map(),pending=[];
+-  let bytes=0,total=0,count=0,segments=0;
++  let bytes=0,total=0;
+   for (const entry of entries) {
+     const {parts,directory}=entry;
+-    if ((segments+=parts.length)>128*1024) tooMany();
+     // Use a trie to avoid copying every prefix of deeply nested ZIP paths.
+     let level=seen;
+     for (let i=0; i<parts.length; i++) {
+@@ -243,15 +261,17 @@ export async function readProject(input) {
+       skipped.push(parts.join('/'));
+       continue;
+     }
+-    total+=entry.size;
+-    if (++count>MAX_FILES || total>MAX_BYTES) tooLarge();
++    if (pending.length>=importLimits.files) tooManyFiles();
++    if (!Number.isSafeInteger(entry.size)||entry.size<0||(total+=entry.size)>importLimits.bytes) tooLarge();
+     pending.push(entry);
+   }
+   const root=pending[0]?.parts[0];
+   const strip=root && !privateDir.test(root) && pending.every(e=>e.parts.length>1 && e.parts[0]===root);
+   const name=(strip?root:zip?first.name.replace(/\.zip$/i,''):list.length===1?first.name.replace(/\.[^.]+$/,''):'') || 'project';
+-  let last=Date.now();
++  let last=Date.now(),done=0;
++  onProgress?.({done,total:pending.length});
+   for (const entry of pending) {
++    if (signal?.aborted) throw signal.reason;
+     const path=entry.parts.slice(strip?1:0).join('/');
+     let problem=checkName(entry.parts);
+     if (!problem) {
+@@ -260,7 +280,81 @@ export async function readProject(input) {
+       if (!problem) { files.set(path,data); bytes+=data.length; }
+     }
+     if (problem) blocked.push({path,reason:problem[0],en:problem[1]});
+-    if (Date.now()-last>32) { await new Promise(resolve=>setTimeout(resolve,0)); last=Date.now(); }
++    done++;
++    if (done===pending.length || Date.now()-last>32) {
++      onProgress?.({done,total:pending.length});
++      if (done<pending.length) await new Promise(resolve=>setTimeout(resolve,0));
++      last=Date.now();
++    }
+   }
++  if (signal?.aborted) throw signal.reason;
+   return {files,skipped,blocked,bytes,name};
+ }
++
++// Reuse this module as a dedicated worker for expensive checks. Only File
++// handles and paths go in. Transfer accepted buffers back without copying.
++const workerName='tapegit-file-check';
++if (typeof DedicatedWorkerGlobalScope!=='undefined' && self instanceof DedicatedWorkerGlobalScope && self.name===workerName) {
++  self.onmessage=async ({data:{list,paths}})=>{
++    try {
++      const result=await readLocal(list,paths,progress=>self.postMessage({progress}));
++      self.postMessage({result},Array.from(result.files.values(),data=>data.buffer));
++    } catch (e) {
++      self.postMessage({error:e?.en?[e.message,e.en]:['文件检查失败，请重新选择项目。','Cannot check these files. Select the project again.']});
++    }
++  };
++  self.postMessage({ready:true});
++}
++
++async function readInWorker(list,paths,onProgress,signal) {
++  let worker;
++  try { worker=new Worker(import.meta.url,{type:'module',name:workerName}); }
++  catch { return null; }
++  let abort,startup;
++  try {
++    return await new Promise((resolve,reject)=>{
++      abort=()=>reject(signal.reason);
++      signal?.addEventListener('abort',abort,{once:true});
++      // Some browsers silently ignore module-worker options. Only the startup
++      // handshake has a deadline, so a long scan is never interrupted.
++      startup=setTimeout(()=>resolve(null),6000);
++      worker.onerror=event=>{event.preventDefault();resolve(null);};
++      worker.onmessageerror=()=>resolve(null);
++      worker.onmessage=({data:{ready,progress,result,error}})=>{
++        if (ready) {
++          clearTimeout(startup);
++          try { worker.postMessage({list,paths}); }
++          catch { resolve(null); }
++          return;
++        }
++        try {
++          if (error) fail(...error);
++          if (progress) onProgress?.(progress);
++          else resolve(result);
++        } catch (e) { reject(e); }
++      };
++    });
++  } finally {
++    clearTimeout(startup);
++    signal?.removeEventListener('abort',abort);
++    worker.terminate();
++  }
++}
++
++export async function readProject(input,onProgress,signal) {
++  if (signal?.aborted) throw signal.reason;
++  if (input?.length>importLimits.entries) tooMany();
++  const list=Array.from(input||[]);
++  if (!list.length) fail('请选择项目文件、文件夹或 ZIP。', 'Select project files, a folder or a ZIP.');
++  if (list.length>importLimits.entries) tooMany();
++  // webkitRelativePath is not reliably included in a structured clone.
++  const paths=list.map(file=>file.webkitRelativePath);
++  const zip=list.length===1 && !paths[0] && /\.zip$/i.test(list[0].name);
++  if (typeof document!=='undefined' && typeof Worker==='function' &&
++      (zip || list.length>=256 || list.reduce((n,f)=>n+f.size,0)>=MiB)) {
++    const result=await readInWorker(list,paths,onProgress,signal);
++    if (result) return result;
++    if (signal?.aborted) throw signal.reason;
++  }
++  return readLocal(list,paths,onProgress,signal);
++}
+diff --git a/public/tapegit-pack.mjs b/public/tapegit-pack.mjs
+index c3aae76a9b5b2e00ffb4f1a21b4fdac9e10e7ff1..06c909ec287c57f4238e4912bfe3178bebe6571f 100644
+--- a/public/tapegit-pack.mjs
++++ b/public/tapegit-pack.mjs
+@@ -1,5 +1,9 @@
+ // Native Git SHA-1 object format, in memory. No Git binary, account data or network access.
+ const MiB = 1024 * 1024
++const maxPack = 350 * 24000 // One TapeGit file. An individual Git object cannot span packs.
++const packOverhead = 32 // 12-byte header and 20-byte checksum
++const repoBudget = () => ({packs:256, bytes:96*MiB, memory:192*MiB, count:65536, blocks:262144})
++const treeBudget = () => ({paths:32768, chars:16*MiB})
+ const utf8 = new TextEncoder()
+ const text = s => utf8.encode(s)
+ const decode = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true})
+@@ -129,7 +133,7 @@ function zlibEnd(data, offset, expected, quota) {
+   return p+4 // Adler-32 is checked by DecompressionStream.
+ }
+ function reserve(n,quota) {
+-  bounded(n<=8*MiB && (quota.memory-=n)>=0)
++  bounded(n<=64*MiB && (quota.memory-=n)>=0)
+ }
+ function delta(base,data,quota) {
+   let p=0
+@@ -162,14 +166,13 @@ function delta(base,data,quota) {
+   return out
+ }
+ 
+-async function unpack(packs) {
+-  const quota={bytes:16*MiB, memory:64*MiB, count:12000, blocks:65536}
++async function unpack(packs,quota) {
+   const objects=new Map(), pending=[]
+   async function add(obj,type,data) {
+     obj.type=type; obj.data=data
+     objects.set(await oid(type,data),obj)
+   }
+-  bounded(packs.length<=256)
++  bounded((quota.packs-=packs.length)>=0)
+   for (const pack of packs) {
+     valid(pack instanceof Uint8Array && pack.length>=32)
+     bounded((quota.bytes-=pack.length)>=0)
+@@ -225,13 +228,17 @@ async function unpack(packs) {
+ }
+ 
+ function checkPath(path) {
++  bounded(path.length<=4096)
+   const parts=path.split('/')
+-  bounded(parts.length<=64 && path.length<=4096)
++  bounded(parts.length<=64)
+   valid(parts.every(part=>part && part!=='.' && part!=='..' && !/^\.git[ .]*$/i.test(part) && !/[\0-\x1f\\]/.test(part)))
+   // Reject malformed surrogate input, which otherwise changes during UTF-8 encoding.
+   valid(decode.decode(text(path))===path)
+   return parts
+ }
++function reservePath(quota,length) {
++  bounded(--quota.paths>=0 && (quota.chars-=length)>=0)
++}
+ 
+ export async function readHead(packs,head) {
+   supported()
+@@ -240,11 +247,12 @@ export async function readHead(packs,head) {
+   try {
+     valid(/^[0-9a-f]{40}$/i.test(head))
+     head=head.toLowerCase()
+-    const objects=await unpack(packs), tip=objects.get(head)
++    const quota=repoBudget()
++    const objects=await unpack(packs,quota), tip=objects.get(head)
+     valid(tip?.type===1)
+     const root=/^tree ([0-9a-f]{40})\n$/.exec(decode.decode(tip.data.subarray(0,46)))
+     valid(root)
+-    let pathBudget=2*MiB
++    const paths=treeBudget()
+     function walk(id,prefix) {
+       const tree=objects.get(id)
+       valid(tree?.type===2)
+@@ -253,11 +261,12 @@ export async function readHead(packs,head) {
+       while (p<bytes.length) {
+         const space=bytes.indexOf(32,p), end=bytes.indexOf(0,space+1)
+         valid(space>p && end>space+1 && end+21<=bytes.length)
++        bounded(space-p<=6 && end-space-1<=4096*4)
+         const mode=decode.decode(bytes.subarray(p,space))
+         const name=decode.decode(bytes.subarray(space+1,end))
+         const path=prefix+name, oid=hex(bytes.subarray(end+1,end+21))
+         p=end+21
+-        bounded((pathBudget-=path.length)>=0 && files.size+dirs.size<12000)
++        reservePath(paths,path.length)
+         valid(['40000','100644','100755','120000','160000'].includes(mode))
+         valid(!name.includes('/') && !dirs.has(path) && !files.has(path))
+         checkPath(path)
+@@ -269,7 +278,7 @@ export async function readHead(packs,head) {
+       }
+     }
+     walk(root[1],'')
+-    return {head,files,dirs,known:new Set(objects.keys())}
++    return {head,files,dirs,known:new Set(objects.keys()),remaining:Object.freeze(quota)}
+   } catch (e) { if (e?.en) throw e; valid(false) }
+ }
+ 
+@@ -282,27 +291,60 @@ function objectHeader(type,size) {
+   }
+   return Uint8Array.from(out)
+ }
+-function packLimit(size) {
+-  if (size>MiB) throw failure('本次改动压缩后超过 1 MiB，请分批上传，或使用 Git 客户端。','This update exceeds 1 MiB after compression. Split it into smaller uploads or use Git.')
++async function compress(data,limit,path) {
++  const reader=new Blob([data]).stream().pipeThrough(new CompressionStream('deflate')).getReader()
++  const chunks=[]
++  let size=0
++  for (;;) {
++    const {value,done}=await reader.read()
++    if (done) return concat(chunks)
++    if ((size+=value.length)>limit) {
++      await reader.cancel().catch(()=>{})
++      if (!path) bounded(false)
++      throw failure('「'+path+'」压缩打包后仍超过单包 8.4 MB 的上限。请缩小、拆分或移除这个文件后重试。',
++        '“'+path+'” exceeds 8.4 MB in a pack even after compression. Reduce, split or remove this file and try again.')
++    }
++    chunks.push(value)
++  }
+ }
+ 
+ // Merge only the selected files. A missing path is never a deletion request.
+-export async function buildPack(files,base,message,seconds=Math.floor(Date.now()/1000)) {
++export async function buildPack(files,base,message,seconds=Math.floor(Date.now()/1000),onProgress) {
+   supported()
+   const parent=base?.head
+   valid(!parent || (/^[0-9a-f]{40}$/.test(parent) && base.files instanceof Map))
+   valid(files instanceof Map && Number.isSafeInteger(seconds) && seconds>0)
+-  bounded(files.size<=4096)
++  bounded(files.size<=8192+1) // Allow an optional generated README.
+   const all=new Map(base?.files), known=new Set(base?.known)
+-  const parts=[], added=[], changed=[]
+-  let total=32, raw=0
+-  async function save(type,data) {
++  const packs=[], parts=[], added=[], changed=[]
++  // Check the merged history against the same parser limits before publication.
++  const quota=base?.remaining ? {...base.remaining} : repoBudget()
++  let total=0, size=packOverhead, raw=0, done=0, last=0
++  async function flush() {
++    if (!parts.length) return
++    bounded(--quota.packs>=0 && (quota.bytes-=size)>=0)
++    const header=new Uint8Array(12), dv=new DataView(header.buffer)
++    dv.setUint32(0,0x5041434b); dv.setUint32(4,2); dv.setUint32(8,parts.length/2)
++    const bytes=concat([header,...parts,new Uint8Array(20)])
++    const checksum=await hash(bytes.subarray(0,-20))
++    bytes.set(checksum,bytes.length-20)
++    packs.push({bytes,packName:'pack-'+hex(checksum)+'.pack'})
++    total+=bytes.length
++    size=packOverhead
++    parts.length=0
++  }
++  async function save(type,data,path) {
+     const id=await oid(type,data)
+     if (!known.has(id)) {
++      bounded(--quota.count>=0)
++      reserve(data.length,quota)
+       const header=objectHeader(type,data.length)
+-      const chunk=await stream(data,new CompressionStream('deflate'))
+-      total+=header.length+chunk.length
+-      packLimit(total)
++      const chunk=await compress(data,maxPack-packOverhead-header.length,path)
++      valid(zlibEnd(chunk,0,data.length,quota)===chunk.length)
++      // Match the helper's normal 1 MiB target, splitting only between objects.
++      // A larger blob has its own pack and still keeps its original Git identity.
++      if (size+header.length+chunk.length>MiB) await flush()
++      size+=header.length+chunk.length
+       parts.push(header,chunk)
+       known.add(id)
+     }
+@@ -312,9 +354,14 @@ export async function buildPack(files,base,message,seconds=Math.floor(Date.now()
+     checkPath(path)
+     const bytes=files.get(path), prev=all.get(path)
+     valid(bytes instanceof Uint8Array)
+-    bounded(bytes.length<=8*MiB && (raw+=bytes.length)<=16*MiB)
++    bounded(bytes.length<=64*MiB && (raw+=bytes.length)<=64*MiB+1024)
+     if (prev && !['100644','100755'].includes(prev.mode)) conflict()
+-    const id=await save(3,bytes)
++    const id=await save(3,bytes,path)
++    done++
++    if (onProgress && (done===files.size || Date.now()-last>=50)) {
++      last=Date.now()
++      onProgress({done,total:files.size})
++    }
+     if (prev?.oid===id) continue
+     if (prev) changed.push(path)
+     else added.push(path)
+@@ -322,16 +369,18 @@ export async function buildPack(files,base,message,seconds=Math.floor(Date.now()
+   }
+   if (!added.length && !changed.length) return null
+ 
+-  const root=new Map()
++  const root=new Map(), paths=treeBudget()
+   function insert(path,entry) {
+     const names=checkPath(path)
+-    let dir=root
++    let dir=root, length=0
+     for (let i=0;i<names.length;i++) {
+       const name=names[i], key=name.normalize('NFC').toLowerCase()
++      length+=name.length+(i ? 1 : 0)
+       const existing=dir.get(key)
+       const leaf=entry && i===names.length-1
+       if (existing && (existing.name!==name || leaf || !existing.children)) conflict()
+       if (!existing) {
++        reservePath(paths,length)
+         const node=leaf ? entry : {mode:'40000',children:new Map()}
+         dir.set(key,{...node,name,sortKey:text(name+(leaf?'':'/'))})
+       }
+@@ -355,8 +404,7 @@ export async function buildPack(files,base,message,seconds=Math.floor(Date.now()
+   const commit='tree '+tree+'\n'+(parent?'parent '+parent+'\n':'')+
+     'author '+author+'\ncommitter '+author+'\n\n'+msg+'\n'
+   const head=await save(1,text(commit))
+-  const header=new Uint8Array(12), dv=new DataView(header.buffer)
+-  dv.setUint32(0,0x5041434b); dv.setUint32(4,2); dv.setUint32(8,parts.length/2)
+-  const body=concat([header,...parts]), checksum=await hash(body)
+-  return {head,bytes:concat([body,checksum]),packName:'pack-'+hex(checksum)+'.pack',changed,added}
++  await flush()
++  valid(packs.length>0)
++  return {head,changed,added,packs,size:total,...(packs.length===1 ? packs[0] : {})}
+ }
+diff --git a/public/tapegit.css b/public/tapegit.css
+index 43e491fd05982c8e17d5a25038085c17dab8ba77..3a9f5ce468f98b78f170c0551657e4caa6b91758 100644
+--- a/public/tapegit.css
++++ b/public/tapegit.css
+@@ -27,7 +27,11 @@
+ #workspace-view [data-to-tapegit] button.tg-primary { background:var(--ui-primary); border-color:transparent; color:white; }
+ #workspace-view [data-to-tapegit] button.tg-primary:enabled:hover { background:color-mix(in srgb,var(--ui-primary),black 12%); color:white; }
+ #workspace-view [data-to-tapegit] button.tg-btn:disabled { background:var(--ui-soft); color:var(--tg-muted); border-color:var(--ui-line); cursor:not-allowed; }
+-#workspace-view [data-to-tapegit] .tg-limits { text-wrap:balance; font-size:13px; text-align:center; margin-top:16px; }
++#workspace-view [data-to-tapegit] .tg-limits { font-size:13px; color:var(--tg-muted); }
++#workspace-view [data-to-tapegit] .tg-limits summary { text-wrap:balance; text-align:center; }
++#workspace-view [data-to-tapegit] .tg-limits p { max-width:62ch; margin:4px auto; line-height:1.65; }
++#workspace-view [data-to-tapegit] .tg-pager { margin-top:6px; display:flex; align-items:center; justify-content:space-between; gap:4px; font-size:12px; color:var(--tg-muted); font-variant-numeric:tabular-nums; }
++#workspace-view [data-to-tapegit] .tg-pager button.tg-btn { font-size:12px; min-height:36px; padding:6px 9px; }
+ #workspace-view [data-to-tapegit] aside { padding:34px clamp(22px,2.4vw,38px); background:color-mix(in srgb,var(--ui-soft) 60%,var(--ui-surface)); border-left:1px solid var(--ui-line); display:flex; flex-direction:column; justify-content:center; }
+ #workspace-view [data-to-tapegit] ol { list-style:none; }
+ #workspace-view [data-to-tapegit] ol li { position:relative; display:flex; align-items:flex-start; gap:14px; padding-bottom:26px; }
