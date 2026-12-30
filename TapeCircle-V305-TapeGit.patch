@@ -1,0 +1,903 @@
+TapeCircle V305 | TapeGit 修正历史贡献者与手机端优化
+
+适用于已更新至 V304 的公开源码。把补丁放在 TapeCircle 文件夹旁，在该文件夹内运行以下命令。
+
+    git -c core.whitespace=cr-at-eol,-blank-at-eof apply --check ../TapeCircle-V305-TapeGit.patch
+    git -c core.whitespace=cr-at-eol,-blank-at-eof apply ../TapeCircle-V305-TapeGit.patch
+
+从 TapeCircle-Accelerate-Source.zip 开始时，按版本号依次应用 V286、V287、V288、V289、V303、V304 和 V305 的补丁。
+本次仅涉及 public 目录下的 TapeGit 前端文件，无需修改数据库或配置。
+
+- 连接仓库持有人的钱包，可在默认分支选择旧版 TapeCircle 署名，支持统一或逐条填写昵称。
+- 预览提交编号变化与网络费，在本机备份原版本位置，支持导出和验证恢复。
+- 只新增缺少的提交对象。改写的提交及其后续提交编号会变化，旧记录仍公开。
+- 如有新提交，不能直接恢复。涉及签名或不支持的提交格式时停止操作。协作者需要重新同步分支。
+- 优化手机布局和中英文提示。安装此补丁本身不会修改任何仓库历史。
+
+diff --git a/public/tapegit-center.mjs b/public/tapegit-center.mjs
+index fad60f9469b62652ce8c14143b16594f0a020931..50d50bb61dc31d366d31e3e2a0196c99db371a2c 100644
+--- a/public/tapegit-center.mjs
++++ b/public/tapegit-center.mjs
+@@ -22,6 +22,7 @@ function circuitID(raw){
+   return /^(?:tape:\/\/)?([1-9]\d{0,9}\.2\.(?:0|[1-9]\d{0,9}))(?:\.tape)?\/?$/i.exec(value)?.[1]||'';
+ }
+ const paths={
++  history:'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2',
+   folder:'M3 8V5a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v2M3 9h18a1 1 0 0 1 1 1l-2 9H4l-2-9a1 1 0 0 1 1-1Z',
+   file:'M14 2H5v20h14V7Zm0 0v6h5m-11 5h8m-8 4h5',check:'m5 12 4 4L19 6',
+   shield:'M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5Zm-4 9 3 3 5-5',
+@@ -80,7 +81,7 @@ export function mount(host,{guest=false,preset=''}={}){
+     wallet?.removeListener?.('accountsChanged',changed);
+     wallet?.removeListener?.('chainChanged',changed);
+     wallet?.removeListener?.('disconnect',changed);
+-    records=null;wallet=null; owner=target=''; options=[];manual=false; initAuthor();resetPlan();
++    correction=null;records=null;wallet=null; owner=target=''; options=[];manual=false; initAuthor();resetPlan();
+   }
+   function changed(){
+     if(lifetime.signal.aborted)return;
+@@ -98,7 +99,21 @@ export function mount(host,{guest=false,preset=''}={}){
+   // Keep the choices scoped to the selected repository. No wallet action
+   // or registration is required for a plain code upload.
+   const settingsAPI=()=>import('./tapegit-settings.mjs');
+-  let managing=false,settings=null;
++  let managing=false,settings=null,historyMode=false,correction=null;
++  const historyEntry=()=>button('history',icon('history')+tr('修正历史贡献者','Correct past contributors'));
++  async function loadHistory(provider,check){
++    const id=circuitID(target);
++    if(!id)fail('请填写电路编号，例如 3.2.409。','Enter a circuit ID such as 3.2.409.');
++    target=id;
++    const {historyEditor}=await import('./tapegit-history.mjs');
++    check();
++    const repo=await inspectRepo({circuit:id,owner,provider});
++    check();
++    if(!repo.head)fail('仓库还没有提交，请选择已发布过代码的仓库。','This repository has no commits. Choose a published project.');
++    const editor=await historyEditor({repo,host,defaultAuthor,tr,esc,button,link,icon,okb,repoURL,run,render,check,
++      startTransfer(){transfer=new AbortController();return transfer.signal;}});
++    check();remember([id]);correction=editor;
++  }
+   function newSettings({circuit,owner,container,head}){
+     clearTimeout(settings?.timer);
+     return settings={repo:{circuit,owner,container,head},register:false,custom:false,registered:false,
+@@ -119,7 +134,7 @@ export function mount(host,{guest=false,preset=''}={}){
+     return tr('上传后另需确认','After upload')+' · '+detail;
+   }
+   function syncActions(){
+-    const next=host.querySelector('[data-tg=estimate],[data-tg=load-settings]');
++    const next=host.querySelector('[data-tg=estimate],[data-tg=load-settings],[data-tg=history-load]');
+     const input=host.querySelector('[data-tg-field=author]');
+     const invalid=input&&!contributorName(author);
+     if(input){
+@@ -326,6 +341,9 @@ export function mount(host,{guest=false,preset=''}={}){
+   }
+ 
+   function steps(){
++    if(historyMode)return `<aside class="tg-history-help"><h3>${tr('修正前须知','Before you correct')}</h3>
++      <p>${tr('只列出旧版工具统一署名为 TapeCircle 的提交。请按真实贡献者选择记录。','Only commits with the old TapeCircle identity appear here. Select the records for the actual contributors.')}</p>
++      <div class="tg-note">${icon('shield')}<p>${tr('项目文件和仓库地址保持不变。旧记录仍公开，协作者需要重新同步分支。','Files and repository address stay the same. Old records remain public. Collaborators will need to sync the branch again.')}</p></div></aside>`;
+     if(managing)return `<aside><h3>${tr('已有项目','Existing project')}</h3><p>${tr('使用仓库持有人的钱包管理捐助和短链接，无需重新上传文件。','Manage donations and the short link with the owner wallet. No file upload is needed.')}</p></aside>`;
+     const active=receipt?3:plan||unchanged?2:ready()?1:0;
+     const rows=[
+@@ -346,7 +364,7 @@ export function mount(host,{guest=false,preset=''}={}){
+       <summary>${tr('大项目自动分包 · 查看上传说明','Large projects split automatically · Upload details')}</summary>
+       <p>${tr(`每次可选 ${importLimits.files} 个文件，解压后合计不超过 ${size(importLimits.bytes)}，ZIP 不超过 ${size(importLimits.archive)}。`,`Select up to ${importLimits.files} files, ${size(importLimits.bytes)} unpacked, or a ZIP up to ${size(importLimits.archive)} within the same unpacked limit.`)}</p>
+       <p>${tr('仅上传改动。单个文件压缩后须能放入一个 8.4 MB 的链上包。发布前会显示费用和钱包确认次数。','Only changes are uploaded. Each compressed file must fit in one 8.4 MB pack. Review fees and wallet approvals before publishing.')}</p>
+-    </details><div class="tg-manage">${button('manage',icon('link')+tr('管理已有项目','Manage existing project'))}</div>`;
++    </details><div class="tg-manage">${button('manage',icon('link')+tr('管理已有项目','Manage existing project'))}${historyEntry()}</div>`;
+   }
+   function rowsAt(rows,start){
+     return rows.slice(start,start+pageSize).map(([path,hint])=>`<li><bdi>${esc(path)}</bdi><small>${esc(hint)}</small></li>`).join('');
+@@ -405,7 +423,7 @@ export function mount(host,{guest=false,preset=''}={}){
+       <div data-repo-controls>${repoControls()}</div>
+       ${managing?'':authorEditor()}
+       ${!managing&&autoReadme?`<label>${tr('新项目名称（选填）','New project name (optional)')}<input data-tg-field="title" maxlength="64" value="${esc(title)}" placeholder="${tr('新仓库将用它生成 README.md','Creates a README.md for new repositories')}"></label>`:''}
+-      ${managing?`<div class="tg-actions">${button('load-settings',tr('读取项目设置','Load project settings'),true)}${button('connect',tr('重新查找','Refresh'))}</div></div>`:`<p>${tr('同路径文件会更新，其他文件保留。单独选择的文件会放到最外层。','Matching paths are updated. Other files stay intact. Loose files go in the root folder.')}</p>
++      ${managing?`<div class="tg-actions">${historyMode?button('history-load',tr('查找旧署名','Find old credits'),true):button('load-settings',tr('读取项目设置','Load project settings'),true)}${button('connect',tr('重新查找','Refresh'))}</div></div>`:`<p>${tr('同路径文件会更新，其他文件保留。单独选择的文件会放到最外层。','Matching paths are updated. Other files stay intact. Loose files go in the root folder.')}</p>
+       <div class="tg-actions">${button('estimate',tr('预览与估价','Review fees')+icon('arrow'),true)}${button('connect',tr('重新查找','Refresh'))}</div>${createHelp}</div>`}`;
+   }
+ 
+@@ -540,15 +558,19 @@ export function mount(host,{guest=false,preset=''}={}){
+       ${shareLinks(settings)}</div>${settingsBox(true)}${button('reset',tr('发布其他项目','Publish another project'))}`;
+     else if(busy)body=`<div class="tg-busy" role="status"><progress></progress><h3>${esc(busy)}</h3><p data-progress>${esc(progress)}</p>${automating?button('stop',tr('暂停上传','Pause upload')):''}</div>`;
+     else if(editing)body=trimFiles();
+-    else if(managing)body=`<div class="tg-row"><h3>${tr('管理已有项目','Manage existing project')}</h3>${button('exit-manage',tr('返回上传','Back to upload'))}</div>`+
++    else if(historyMode)body=`<section class="tg-history"><div class="tg-row tg-h-top"><h3>${tr('修正历史贡献者','Correct past contributors')}</h3>
++      ${button('exit-manage',tr('返回上传','Back to upload'))}</div>${correction?correction.view():chooseRepo()}</section>`;
++    else if(managing)body=`<div class="tg-row"><h3>${tr('管理已有项目','Manage existing project')}</h3>${button('exit-manage',tr('返回上传','Back to upload'))}</div><div class="tg-h-shortcut">${historyEntry()}</div>`+
+       (settings?`<p>X Layer · ${esc(short(owner))}</p>${shareLinks(settings)}${settingsBox(true)}${button('back',tr('更换仓库','Change repository'))}`:chooseRepo());
+     else if(!project)body=picker();
+     else body=selection()+(ready()?(unchanged?`<div class="tg-section"><h3>${tr('文件没有变化，无需重复发布。','No changes to publish.')}</h3>${shareLinks(settings)}${settingsBox(true)}<div class="tg-actions">${link(repoURL(target),tr('查看项目','View project'))}${button('back',tr('更换仓库','Change repository'))}</div></div>`:plan?review():chooseRepo()):'');
+     host.innerHTML=`<div class="tg-header"><h2>${tr('发布到 TapeGit','Publish to TapeGit')}</h2>${link('https://tapegit.com/guide.html',tr('官方指南','Official guide'))}</div>
+       <div class="tg-layout"><div class="tg-main">${body}${!busy&&returnNote?`<p class="tg-result" role="status">${esc(returnNote)}</p>`:''}
+-      ${!busy&&!records&&!(quote&&sessionFailed==='funds'&&!editing)?`<div class="tg-recover">${button('recover',tr('核对自动上传余款','Check upload advances'))}</div>`:''}${problem?`<p role="alert" class="tg-warning">${esc(problem)}</p>`:''}</div>${steps()}</div>`;
++      ${!busy&&!records&&!historyMode&&!(quote&&sessionFailed==='funds'&&!editing)?`<div class="tg-recover">${button('recover',tr('核对自动上传余款','Check upload advances'))}</div>`:''}${problem?`<p role="alert" class="tg-warning">${esc(problem)}</p>`:''}</div>${steps()}</div>`;
+     syncActions();
+-    if(problem)host.querySelector('[role="alert"]')?.scrollIntoView({block:'nearest'});
++    if(problem)host.querySelector('.tg-warning[role="alert"]')?.scrollIntoView({block:'nearest'});
++    else if(historyMode&&host.querySelector('.tg-main')?.getBoundingClientRect().top<0)
++      host.querySelector('.tg-main').scrollIntoView({block:'start'});
+   }
+   async function run(label,task){
+     if(running)return;
+@@ -872,8 +894,20 @@ export function mount(host,{guest=false,preset=''}={}){
+       if(input){input.value=author=defaultAuthor;syncActions();input.focus({preventScroll:true});}
+       return;
+     }
++    if(action==='history'){
++      historyMode=managing=true;returnNote='';resetPlan();render();return;
++    }
+     if(action==='manage'||action==='exit-manage'){
+-      disconnect();managing=action==='manage';returnNote='';render();return;
++      disconnect();historyMode=false;managing=action==='manage';returnNote='';render();return;
++    }
++    if(action==='history-load'&&historyMode&&owner&&!correction){
++      void run(tr('正在核对默认分支的提交记录…','Checking the default branch…'),loadHistory);return;
++    }
++    if(historyMode&&action==='history-change'){
++      correction=null;problem='';render();return;
++    }
++    if(historyMode&&correction&&action.startsWith('history-')){
++      problem='';correction.act(action);return;
+     }
+     if(action==='load-settings'&&managing&&owner&&!settings){
+       void run(tr('正在读取项目设置…','Reading project settings…'),manageRepo);return;
+@@ -965,6 +999,7 @@ export function mount(host,{guest=false,preset=''}={}){
+     }
+   });
+   listen('input',({target:el})=>{
++    if(correction&&!running){correction.input(el);return;}
+     if(editing&&el.dataset.skip!==undefined){
+       const path=plan.items[Number(el.dataset.skip)][0];
+       if(el.checked)editing.skip.add(path);else editing.skip.delete(path);
+@@ -993,6 +1028,7 @@ export function mount(host,{guest=false,preset=''}={}){
+     }
+   });
+   listen('change',({target:el})=>{
++    if(correction&&!running&&el.matches('[data-h-import]')){correction.importFile(el.files?.[0]);return;}
+     if(el.dataset.pick&&el.files.length)void select(Array.from(el.files));
+     if(el.dataset.tgField==='slug'&&settings?.custom)el.value=settings.slug;
+   });
+diff --git a/public/tapegit-chain.mjs b/public/tapegit-chain.mjs
+index b3245f858de7e5de5668a2ccf49d5962a3c300d6..8acf8547281dcef4db9380c7f2f76ebe8d46b496 100644
+--- a/public/tapegit-chain.mjs
++++ b/public/tapegit-chain.mjs
+@@ -599,6 +599,25 @@ async function observe(provider,repo,target,checkContent,scope=null,floor){
+   return {...state,index,chunks};
+ }
+ 
++// A history-only publish may require just a compareAndSet, e.g. restoring
++// an existing commit. Never accept arbitrary empty uploads as branch updates.
++const historyReads=new WeakMap(), historyPlans=new WeakMap();
++export async function readContributors(repo){
++  if(!snapshots.has(repo)||!repo.opened||!repo.loaded||!repo.head)invalid();
++  const {inspectHistory}=await import('./tapegit-pack.mjs');
++  const history=await inspectHistory(repo.packs,repo.head);
++  historyReads.set(history,repo);
++  return history;
++}
++export async function planCorrection(repo,history,{edits,restoreFrom}){
++  if(!history||historyReads.get(history)!==repo||history.head!==repo.head)invalid();
++  const {correctHistory,restoreHistory}=await import('./tapegit-pack.mjs');
++  const pack=restoreFrom!==undefined?await restoreHistory(repo.packs,repo.head,restoreFrom):
++    await correctHistory(history,edits);
++  if(!pack?.changes?.length||pack.head===repo.head||!Array.isArray(pack.packs))invalid();
++  historyPlans.set(pack,{repo,head:pack.head,count:pack.packs.length});
++  return pack;
++}
+ async function prepare(provider,repo,pack){
+   if(!snapshots.has(repo)||!repo.opened||(!repo.loaded&&repo.head))refresh();
+   await signer(provider,repo.owner);
+@@ -606,7 +625,9 @@ async function prepare(provider,repo,pack){
+   if(p?.id)await batchReceipt(provider,repo,p.id,false);
+   else if(p)await receipt(provider,repo,p.hash,p.to,false);
+   const head=pack?.head, input=partsOf(pack);
+-  if(!hex40.test(head)||/^0+$/.test(head)||!input.length)invalid();
++  const history=historyPlans.get(pack);
++  if(history&&(history.repo!==repo||history.head!==head||history.count!==input.length))invalid();
++  if(!hex40.test(head)||/^0+$/.test(head)||(!input.length&&!history))invalid();
+   if(input.length>MAX_PACKS)tooBig();
+   const names=new Set(),parts=[];
+   let index=repo.index,stored=repo.packs.reduce((n,b)=>n+b.length,0);
+@@ -650,8 +671,8 @@ async function prepare(provider,repo,pack){
+   }
+   if(before.head!==head)steps.push({step:'ref',to:REFS,gas:450000n,
+     data:encode('64c6c05d',c,enc.encode(repo.branch),gitWord(repo.head),gitWord(head))});
+-  if(!before.pointer)steps.push({step:'head',to:REFS,gas:250000n,data:encode('10464750',c,enc.encode(repo.branch))});
+-  return {before,target,steps};
++  if(!before.pointer&&!history)steps.push({step:'head',to:REFS,gas:250000n,data:encode('10464750',c,enc.encode(repo.branch))});
++  return {before,target,steps,history:!!history};
+ }
+ // Keep the four-chunk limit for wallet wrappers, whose encoded size is unknown.
+ // For the known executeBatch ABI also account for the actual index size. Reserve
+@@ -759,7 +780,7 @@ export async function quoteUpload(repo,pack,provider,mode='auto'){
+   const multi=plan.steps.length>1;
+   const [price,balance,supported,unit]=await Promise.all([
+     readAmount(provider,'eth_gasPrice'),readAmount(provider,'eth_getBalance',[repo.owner,'latest']),
+-    multi&&walletBatch(provider,repo.owner),multi?optional(()=>containerPrice(provider,repo)):null
++    multi&&walletBatch(provider,repo.owner),multi&&!plan.history?optional(()=>containerPrice(provider,repo)):null
+   ]);
+   return pricePlan({repo,...plan,gasPrice:price,balance,supported,unit},mode);
+ }
+@@ -861,7 +882,7 @@ function sessionAPI(provider,owner,repo){
+ }
+ export async function selectSession(provider,quote){
+   const plan=quotes.get(quote);
+-  if(!plan||writing.has(plan.repo.container)||!quote.count)refresh();
++  if(!plan||plan.history||writing.has(plan.repo.container)||!quote.count)refresh();
+   const {repo,target}=plan;
+   const auto=await import('./tapegit-auto.mjs');
+   const draft=await auto.preview(sessionAPI(provider,repo.owner,repo),repo,target.head,quote,target.seconds,target.contributor);
+diff --git a/public/tapegit-history.mjs b/public/tapegit-history.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..dbef1124f55b76aa1b91bd95ef3a07f7e552ee67
+--- /dev/null
++++ b/public/tapegit-history.mjs
+@@ -0,0 +1,293 @@
++// Correct only the legacy browser client's shared identity. A backup points
++// at immutable objects in the original pack index, never at local source files.
++import {readContributors,planCorrection,quoteUpload,changeApprovalMode,publishRepo,inspectRepo} from './tapegit-chain.mjs';
++import {readProject} from './tapegit-files.mjs';
++import {contributorName,publisherCredit} from './tapegit-pack.mjs';
++
++const fail=(message,en)=>{throw Object.assign(Error(message),{en});};
++const stamp=seconds=>new Date(seconds*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
++const trimmed=value=>value.slice(0,9);
++const pageSize=30;
++const backupKey=(repo,after)=>'tapegit:credits:196:'+repo.container+':'+after;
++function backupFor(repo,after){
++  return {format:'tapecircle-credit-v1',chain:196,circuit:repo.circuit,container:repo.container,
++    branch:repo.branch,before:repo.head,after};
++}
++function parseBackup(text,repo,head){
++  if(!text||text.length>4096)return null;
++  try{
++    const data=JSON.parse(text);
++    if(typeof data?.before!=='string'||!/^[a-f0-9]{40}$/.test(data.before)||data.before===head)return null;
++    const clean=backupFor({...repo,head:data.before},head);
++    return Object.keys(clean).every(k=>clean[k]===data[k])?clean:null;
++  }catch{return null;}
++}
++function savedBackup(repo){
++  try{return parseBackup(localStorage.getItem(backupKey(repo,repo.head)),repo,repo.head);}
++  catch{return null;}
++}
++function saveBackup(repo,backup){
++  try{
++    const key=backupKey(repo,backup.after),data=JSON.stringify(backup);
++    localStorage.setItem(key,data);
++    return localStorage.getItem(key)===data;
++  }catch{return false;}
++}
++function download(backup){
++  const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));
++  const a=document.createElement('a');
++  a.href=url;a.download='TapeGit-'+backup.circuit+'-'+trimmed(backup.after)+'.json';
++  document.body.append(a);a.click();a.remove();
++  setTimeout(()=>URL.revokeObjectURL(url),30000);
++}
++export async function historyEditor({repo,host,defaultAuthor,tr,esc,button,link,icon,okb,repoURL,run,render,check,startTransfer}){
++  let history=await readContributors(repo);
++  check();
++  let name=defaultAuthor,page=0,review=null,success=null,backup=savedBackup(repo);
++  const chosen=new Set(),overrides=new Map();
++  const title=row=>esc(row.subject||tr('无标题','Untitled commit'));
++  const ids=(a,b)=>`<span class="tg-h-ids"><code title="${a}">${trimmed(a)}</code> → <code title="${b}">${trimmed(b)}</code></span>`;
++  const validName=raw=>{
++    const value=contributorName(raw);
++    return value.toLowerCase()==='tapecircle'?'':value;
++  };
++  const rowName=id=>validName(overrides.get(id)||name);
++  const canReview=()=>chosen.size>0&&[...chosen].every(rowName);
++  const toggleLabel=()=>chosen.size===history.rows.length?tr('取消全选','Clear all'):tr('全选','Select all');
++  const countLabel=()=>tr(`已选 ${chosen.size} / ${history.rows.length} 条`,`${chosen.size} of ${history.rows.length} selected`);
++  const restoreButton=()=>button('history-restore',icon('history')+tr('预览恢复','Preview restore'));
++  const downloadButton=()=>button('history-download',tr('下载备份','Download backup'));
++  const importButton=()=>`${button('history-import',tr('导入备份','Import backup'))}<input type="file" hidden data-h-import accept=".json,application/json">`;
++  const changeButton=()=>button('history-change',tr('更换仓库','Change repository'));
++  const warning=()=>tr('昵称不能是 TapeCircle。请使用 1–48 个字符，勿填邮箱、完整地址或敏感信息。','Choose a name other than TapeCircle, 1–48 characters. Avoid emails, full addresses or sensitive data.');
++  function rowHTML(row){
++    const {id,seconds}=row, selected=chosen.has(id);
++    return `<li>
++      <label class="tg-h-item"><input type="checkbox" data-h-id="${id}" ${selected?'checked':''}>
++        <span><bdi>${title(row)}</bdi><small><code>${trimmed(id)}</code> · ${esc(stamp(seconds))}</small></span>
++      </label>
++      <details class="tg-h-override" ${selected?'':'hidden'} ${overrides.has(id)?'open':''}>
++        <summary>${tr('单独指定昵称','Set a different name')}</summary>
++        <input data-h-override="${id}" aria-label="${tr('单独指定昵称','Name for')} ${trimmed(id)}" dir="auto" autocomplete="off" maxlength="96" value="${esc(overrides.get(id))}" placeholder="${tr('留空使用下方统一昵称','Blank uses the name below')}">
++      </details></li>`;
++  }
++  function selection(){
++    const {total,rows}=history, start=page*pageSize;
++    return `<div class="tg-h-selection">
++      <p>${tr(`共 ${total} 条提交，找到 ${rows.length} 条旧版 TapeCircle 署名。`,`${rows.length} legacy TapeCircle credits in ${total} commits.`)}</p>
++      ${rows.length?`<div class="tg-row tg-h-tools"><strong data-h-count role="status">${countLabel()}</strong>${button('history-all',toggleLabel())}</div>
++      <ul class="tg-h-list">${rows.slice(start,start+pageSize).map(rowHTML).join('')}</ul>
++      ${rows.length>pageSize?`<div class="tg-pager">${button('history-prev',tr('上一页','Previous'),false,!page)}
++        <span>${page+1} / ${Math.ceil(rows.length/pageSize)}</span>${button('history-next',tr('下一页','Next'),false,start+pageSize>=rows.length)}</div>`:''}
++      <label>${tr('选中记录的贡献者昵称','Name for selected commits')}
++        <input data-h-name dir="auto" value="${esc(name)}" autocomplete="off" maxlength="96" spellcheck="false" placeholder="${tr('输入真实贡献者的昵称','Contributor display name')}"></label>
++      <p class="tg-h-hint" data-h-error role="status" ${chosen.size&&!canReview()?'':'hidden'}>${warning()}</p>
++      <p class="tg-h-hint">${tr('昵称会公开。多人贡献时，可在勾选后逐条指定。','Names are public. You can set a separate name for each selected commit.')}</p>
++      <div class="tg-actions">${button('history-preview',tr('预览修改与费用','Preview and check fees')+icon('arrow'),true,!canReview())}</div>`:
++      `<div class="tg-result">${tr('没有需要修正的旧署名。其他贡献者保持原样。','No old credits to correct. Other contributors are unchanged.')}</div>`}
++      <div class="tg-h-saved"><strong>${tr('恢复历史署名','Restore previous credits')}</strong>
++        <p>${backup?tr('找到与当前版本匹配的本机备份。','A local backup matches this version.'):
++        tr('如需撤回上次修正，请导入当时的备份。仅限分支没有新提交时恢复。','Import the backup from the correction. Restore is available only while the branch has no newer commits.')}</p>
++        <div class="tg-actions">${backup?restoreButton()+downloadButton():''}${importButton()}</div>
++      </div></div>`;
++  }
++  function sync(){
++    const blocked=!canReview();
++    host.querySelector('[data-h-count]').textContent=countLabel();
++    host.querySelector('[data-tg=history-all]').textContent=toggleLabel();
++    host.querySelector('[data-tg=history-preview]').disabled=blocked;
++    host.querySelector('[data-h-error]').hidden=!chosen.size||!blocked;
++    for(const el of host.querySelectorAll('[data-h-id]')){
++      const checked=chosen.has(el.dataset.hId);
++      el.checked=checked;
++      el.closest('li').querySelector('details').hidden=!checked;
++    }
++  }
++  function input(el){
++    if(el.matches('[data-h-consent]')){
++      host.querySelector('[data-tg=history-publish]').disabled=!(el.checked&&canPublish());
++      return;
++    }
++    if(review||success)return;
++    if(el.matches('[data-h-name]'))name=el.value;
++    else if(el.dataset.hOverride)overrides.set(el.dataset.hOverride,el.value);
++    else if(el.dataset.hId){
++      if(el.checked)chosen.add(el.dataset.hId);
++      else chosen.delete(el.dataset.hId);
++    }else return;
++    sync();
++  }
++  function canPublish(){
++    const q=review?.quote;
++    return !!(q&&q.count&&q.balance>=q.fee&&(review.restoring||review.saved||review.external));
++  }
++  function comparison(){
++    const {pack,quote:q,restoring,saved,external}=review, {changes,rewritten}=pack;
++    const summary=new Map(),subjects=new Map(history.rows.map(row=>[row.id,title(row)]));
++    for(const c of changes){
++      const label=restoring?c.oldName:c.name;
++      summary.set(label,(summary.get(label)||0)+1);
++    }
++    const pairs=[...summary].map(([label,count])=>{
++      const other=`<bdi>${esc(label)}</bdi>`;
++      return `<div class="tg-row"><strong>${restoring?other+' → TapeCircle':'TapeCircle → '+other}</strong>
++        <span>${tr(count+' 条',count+' commits')}</span></div>`;
++    }).join('');
++    return `<div data-h-review>
++      <h3>${restoring?tr('确认恢复原署名','Review restore'):tr('核对署名修改','Review corrections')}</h3>
++      <div class="tg-h-summary">${pairs}
++        <p>${tr(`更改 ${changes.length} 条署名，共 ${rewritten} 条提交的编号会变化。`,`${changes.length} credits and ${rewritten} commit IDs will change.`)}
++        ${tr('文件内容、提交时间和其他作者不变。','Files, dates and other authors stay unchanged.')}</p>
++        ${restoring?'':`<small>${publisherCredit}</small>`}
++      </div>
++      <details><summary>${tr('查看提交对照','Compare commits')}</summary>
++        <ul class="tg-h-list">${changes.map(c=>`<li>${subjects.has(c.id)?`<strong><bdi>${subjects.get(c.id)}</bdi></strong><br>`:''}<bdi>${esc(c.oldName)}</bdi> → <bdi>${esc(c.name)}</bdi>${ids(c.id,c.newId)}</li>`).join('')}</ul>
++      </details>
++      <dl>
++        ${q?`<div><dt>${tr('预计网络费上限','Estimated max network fee')}</dt><dd>${okb(q.fee)}</dd></div>
++        <div><dt>${tr('钱包确认','Wallet approvals')}</dt><dd>${q.approvals}</dd></div>
++        <div><dt>${tr('钱包余额','Wallet balance')}</dt><dd>${okb(q.balance)}</dd></div>`:''}
++        <div><dt>${tr('分支版本','Branch tip')}</dt><dd>${ids(repo.head,pack.head)}</dd></div>
++      </dl>
++      ${!q?`<p class="tg-warning">${tr('请重新核对链上进度，确认剩余费用后再继续。','Check on-chain progress and review the remaining fees before continuing.')}</p>`:
++        q.balance<q.fee?`<p class="tg-warning">${tr('余额不足，还需约 ','Insufficient balance. Short by ')}${okb(q.fee-q.balance)}</p>`:''}
++      ${restoring?'':`<div class="tg-h-saved">
++        <strong>${saved?tr('已在此浏览器备份原版本','Original version backed up in this browser'):
++        external?tr('已验证导出的备份','Exported backup verified'):tr('本机无法保存备份','Browser storage unavailable')}</strong>
++        <p>${saved||external?tr('备份仅记录分支和版本位置。换设备前请下载，分支新增提交后不可直接恢复。','Backup records reference the original on-chain commits. Download before switching devices. New commits prevent direct restore.'):
++          tr('请下载备份，再导入同一文件以确认保存。','Download the backup, then import that file to verify it was saved.')}</p>
++        <div class="tg-actions">${downloadButton()}${saved||external?'':importButton()}</div>
++      </div>`}
++      <label class="tg-consent"><input type="checkbox" data-h-consent ${canPublish()?'':'disabled'}>
++        <span>${tr('我已核对署名，确认改写默认分支。原链上记录仍公开，协作者需要重新同步。','I checked the credits and approve rewriting the default branch. Old records remain public. Collaborators need to resync.')}</span></label>
++      <div class="tg-actions">
++        ${button('history-publish',restoring?tr('确认恢复','Confirm restore'):tr('确认修正','Confirm correction'),true,true)}
++        ${button('history-refresh',tr('核对进度与费用','Recheck progress and fees'))}
++        ${q?.supported&&q.count>1?button('history-mode',q.mode==='wallet'?tr('改为逐笔确认','Approve separately'):tr('钱包合并确认','Batch in wallet')):''}
++        ${button('history-back',restoring?tr('取消恢复','Cancel restore'):tr('返回修改','Back'))}
++      </div>
++    </div>`;
++  }
++  function completed(){
++    const {restoring,pack}=success;
++    return `<div class="tg-success" data-h-success><div>${icon('check')}</div>
++      <h3>${restoring?tr('已恢复原署名','Original credits restored'):tr('历史贡献者已修正','Contributors corrected')}</h3>
++      <p>${tr(`已核对默认分支，更新了 ${pack.changes.length} 条署名。`,`Branch verified. Updated ${pack.changes.length} credits.`)}</p>
++      <p>${link(repoURL(repo.circuit),tr('在 TapeGit 查看','View on TapeGit'))}</p>
++      <div class="tg-actions">${restoring?'':downloadButton()+restoreButton()}${changeButton()}</div></div>`;
++  }
++  function view(){
++    return `<div class="tg-row tg-h-meta"><span>${link(repoURL(repo.circuit),esc(repo.circuit)+'.tape')} · <bdi>${esc(repo.branch.slice(11))}</bdi> · ${esc(repo.owner.slice(0,8))}…${esc(repo.owner.slice(-6))}</span>
++      ${success?'':changeButton()}</div>${success?completed():review?comparison():selection()}`;
++  }
++  async function build(provider,check,restoring,source){
++    let plan;
++    if(restoring){
++      // A success screen holds a pre-publish snapshot. Read back the branch
++      // before offering undo and never step over a subsequent commit.
++      if(success){
++        const current=await inspectRepo({circuit:repo.circuit,owner:repo.owner,provider});
++        check();
++        if(current.head!==source?.after||current.branch!==repo.branch||current.container!==repo.container)
++          fail('分支已变更，不能直接恢复。','The branch changed. Direct restore is unavailable.');
++        const fresh=await readContributors(current);
++        check();
++        repo=current;history=fresh;chosen.clear();overrides.clear();page=0;
++      }
++      if(!source||source.after!==repo.head)fail('请核对备份与仓库版本。','Check the backup and repository version.');
++      plan=await planCorrection(repo,history,{restoreFrom:source.before});
++    }else{
++      if(!canReview())fail('请选择记录并检查昵称。','Select commits and check their names.');
++      const edits=new Map([...chosen].map(id=>[id,rowName(id)]));
++      for(const value of new Set(edits.values())){
++        const screened=await readProject([new File([value],'AUTHOR.txt')]);
++        check();
++        if(screened.blocked.length||!screened.files.size)
++          fail('昵称可能含有敏感信息，请换一个昵称。','That name may contain sensitive data. Choose another nickname.');
++      }
++      plan=await planCorrection(repo,history,{edits});
++    }
++    check();
++    const quote=await quoteUpload(repo,plan,provider);
++    check();
++    const copy=restoring?source:backupFor(repo,plan.head);
++    success=null;
++    review={pack:plan,quote,restoring,copy,saved:!restoring&&saveBackup(repo,copy)};
++    if(!quote.count)finish();
++  }
++  function finish(){
++    success=review;
++    if(!review.restoring)backup=review.copy;
++    review=null;
++  }
++  async function publish(provider,check){
++    const {pack,quote,restoring,copy,external}=review;
++    if(!restoring&&!external&&!saveBackup(repo,copy)){
++      review.saved=false;
++      fail('请先下载并验证备份。','Download and verify your backup first.');
++    }
++    review.quote=null;
++    const signal=startTransfer();
++    const result=await publishRepo(repo,pack,provider,quote,({step,approved,approvals,hash})=>{
++      check();
++      const waiting=step==='verify'||approved===approvals;
++      const label=waiting?tr('正在核对分支','Verifying branch'):
++        step==='reconnecting'||step==='syncing'?tr('正在重新核对进度','Rechecking progress'):
++        hash||step==='pending'?tr('等待链上确认','Waiting for confirmation'):tr('请在钱包中核对交易','Review in your wallet');
++      host.querySelector('[data-progress]').textContent=waiting?label:label+' · '+(approved+1)+' / '+approvals;
++    },signal);
++    check();
++    if(result.head!==pack.head)fail('分支未能核实，请重新读取。','Could not verify branch. Reload the repository.');
++    finish();
++  }
++  const preview=(restoring,copy)=>run(tr('正在核对提交和网络费用…','Verifying commits and fees…'),
++    (provider,check)=>build(provider,check,restoring,copy));
++  function importFile(file){
++    if(!file)return;
++    void run(tr('正在验证备份…','Verifying backup…'),async(provider,check)=>{
++      const text=file.size<=4096?await file.text():'';
++      check();
++      const parsed=parseBackup(text,repo,review?.copy.after||repo.head);
++      if(!parsed||(review&&parsed.before!==review.copy.before))
++        fail('备份与此仓库、分支或版本不匹配，未执行任何修改。','The backup does not match this repository, branch or version. Nothing changed.');
++      if(review){review.external=true;return;}
++      await build(provider,check,true,parsed);
++    });
++  }
++  function act(action){
++    if(action==='history-import')host.querySelector('[data-h-import]')?.click();
++    if(action==='history-download')download(review?.copy||backup);
++    if(action==='history-restore'&&backup&&!review)void preview(true,backup);
++    if(success)return;
++    if(!review){
++      if(action==='history-preview'&&canReview())void preview(false);
++      if(action==='history-all'){
++        if(chosen.size===history.rows.length)chosen.clear();
++        else for(const row of history.rows)chosen.add(row.id);
++        sync();
++      }
++      if(action==='history-prev'||action==='history-next'){
++        page=Math.max(0,Math.min(Math.ceil(history.rows.length/pageSize)-1,page+(action==='history-prev'?-1:1)));
++        render();
++      }
++      return;
++    }
++    if(action==='history-back'){if(review.restoring)backup=review.copy;review=null;render();return;}
++    if(action==='history-mode'&&review.quote?.supported){
++      review.quote=changeApprovalMode(review.quote,review.quote.mode==='wallet'?'single':'wallet');
++      render();return;
++    }
++    if(action==='history-refresh'){
++      void run(tr('正在核对进度…','Rechecking progress…'),async(provider,check)=>{
++        review.quote=null;
++        const quote=await quoteUpload(repo,review.pack,provider);
++        check();
++        review.quote=quote;
++        if(!quote.count)finish();
++      });
++    }
++    if(action==='history-publish'&&canPublish()&&host.querySelector('[data-h-consent]')?.checked)
++      void run(tr('正在更新贡献者，请保留本页','Updating credits. Keep this tab open.'),publish);
++  }
++  return {input,view,act,importFile};
++}
+diff --git a/public/tapegit-pack.mjs b/public/tapegit-pack.mjs
+index 7114141649fd28f5dc666ff5fb01367bf34d229f..3f2170d7b1a77f9ef4023cc81850383962c76dda 100644
+--- a/public/tapegit-pack.mjs
++++ b/public/tapegit-pack.mjs
+@@ -240,6 +240,26 @@ function reservePath(quota,length) {
+   bounded(--quota.paths>=0 && (quota.chars-=length)>=0)
+ }
+ 
++function* treeEntries(objects,id) {
++  const tree=objects.get(id)
++  valid(tree?.type===2)
++  const bytes=tree.data
++  let p=0
++  while (p<bytes.length) {
++    const space=bytes.indexOf(32,p), end=bytes.indexOf(0,space+1)
++    valid(space>p && end>space+1 && end+21<=bytes.length)
++    bounded(space-p<=6 && end-space-1<=4096*4)
++    const mode=decode.decode(bytes.subarray(p,space))
++    const name=decode.decode(bytes.subarray(space+1,end))
++    const oid=hex(bytes.subarray(end+1,end+21))
++    p=end+21
++    valid(['40000','100644','100755','120000','160000'].includes(mode))
++    valid(name && !name.includes('/'))
++    valid(mode==='40000'||mode==='160000'||objects.get(oid)?.type===3)
++    yield {name,mode,oid}
++  }
++}
++
+ export async function readHead(packs,head) {
+   supported()
+   const files=new Map(), dirs=new Set()
+@@ -254,27 +274,13 @@ export async function readHead(packs,head) {
+     valid(root)
+     const paths=treeBudget()
+     function walk(id,prefix) {
+-      const tree=objects.get(id)
+-      valid(tree?.type===2)
+-      const bytes=tree.data
+-      let p=0
+-      while (p<bytes.length) {
+-        const space=bytes.indexOf(32,p), end=bytes.indexOf(0,space+1)
+-        valid(space>p && end>space+1 && end+21<=bytes.length)
+-        bounded(space-p<=6 && end-space-1<=4096*4)
+-        const mode=decode.decode(bytes.subarray(p,space))
+-        const name=decode.decode(bytes.subarray(space+1,end))
+-        const path=prefix+name, oid=hex(bytes.subarray(end+1,end+21))
+-        p=end+21
++      for (const {name,mode,oid} of treeEntries(objects,id)) {
++        const path=prefix+name
+         reservePath(paths,path.length)
+-        valid(['40000','100644','100755','120000','160000'].includes(mode))
+-        valid(!name.includes('/') && !dirs.has(path) && !files.has(path))
++        valid(!dirs.has(path) && !files.has(path))
+         checkPath(path)
+         if (mode==='40000') { dirs.add(path); walk(oid,path+'/') }
+-        else {
+-          valid(mode==='160000'||objects.get(oid)?.type===3)
+-          files.set(path,{oid,mode})
+-        }
++        else files.set(path,{oid,mode})
+       }
+     }
+     walk(root[1],'')
+@@ -373,22 +379,32 @@ export function contributorName(input) {
+   if (/[0-9a-f]{40,}|[^\s@]+@[^\s@]+\.[^\s@]+/i.test(name)) return ''
+   return name
+ }
++const oldPublisher='TapeCircle <tapecircle@users.noreply.invalid>'
++async function identityOf(name) {
++  const normalized=contributorName(name)
++  if (!normalized || normalized!==name) throw failure('请检查贡献者名称。','Check the contributor name.')
++  // Keep the user's real email and full wallet address out of Git metadata.
++  const alias=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',text(name)))).slice(0,24)
++  return name+' <'+alias+'@users.noreply.invalid>'
++}
+ async function commitData(tree,parent,seconds,msg,name) {
+   // Missing names reproduce pre-V304 objects byte for byte for funded uploads.
+-  let identity='TapeCircle <tapecircle@users.noreply.invalid>'
+-  if (name!==undefined) {
+-    const normalized=contributorName(name)
+-    if (!normalized || normalized!==name) throw failure('请检查贡献者名称。','Check the contributor name.')
+-    // Keep the user's real email and full wallet address out of Git metadata.
+-    const alias=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',text(name)))).slice(0,24)
+-    identity=name+' <'+alias+'@users.noreply.invalid>'
+-    msg+='\n\n'+publisherCredit
+-  }
++  const identity=name===undefined ? oldPublisher : await identityOf(name)
++  if (name!==undefined) msg+='\n\n'+publisherCredit
+   const author=identity+' '+seconds+' +0000'
+   return text('tree '+tree+'\n'+(parent?'parent '+parent+'\n':'')+
+     'author '+author+'\ncommitter '+author+'\n\n'+msg+'\n')
+ }
+ 
++async function sealPack(parts) {
++  const header=new Uint8Array(12), dv=new DataView(header.buffer)
++  dv.setUint32(0,0x5041434b); dv.setUint32(4,2); dv.setUint32(8,parts.length/2)
++  const bytes=concat([header,...parts,new Uint8Array(20)])
++  const checksum=await hash(bytes.subarray(0,-20))
++  bytes.set(checksum,bytes.length-20)
++  return {bytes,packName:'pack-'+hex(checksum)+'.pack'}
++}
++
+ // Merge only the selected files. A missing path is never a deletion request.
+ export async function buildPack(files,base,message,seconds=Math.floor(Date.now()/1000),onProgress,attribution) {
+   supported()
+@@ -407,13 +423,9 @@ export async function buildPack(files,base,message,seconds=Math.floor(Date.now()
+   async function flush() {
+     if (!parts.length) return
+     bounded(--quota.packs>=0 && (quota.bytes-=size)>=0)
+-    const header=new Uint8Array(12), dv=new DataView(header.buffer)
+-    dv.setUint32(0,0x5041434b); dv.setUint32(4,2); dv.setUint32(8,parts.length/2)
+-    const bytes=concat([header,...parts,new Uint8Array(20)])
+-    const checksum=await hash(bytes.subarray(0,-20))
+-    bytes.set(checksum,bytes.length-20)
+-    packs.push({bytes,packName:'pack-'+hex(checksum)+'.pack'})
+-    total+=bytes.length
++    const pack=await sealPack(parts)
++    packs.push(pack)
++    total+=pack.bytes.length
+     size=packOverhead
+     parts.length=0
+     bases.length=0
+@@ -528,3 +540,197 @@ export async function buildPack(files,base,message,seconds=Math.floor(Date.now()
+   valid(packs.length>0)
+   return {head,seconds,contributor,resumed,changed,added,fileCosts,packs,size:total,...(packs.length===1 ? packs[0] : {})}
+ }
++
++// Keep the verified graph private. Only the public legacy rows are needed in
++// the UI, and no file contents or addresses from other authors need to survive.
++const histories=new WeakMap()
++const maxCommitBytes=128*1024, maxHistoryBytes=8*MiB
++const unsupported=()=>failure('涉及签名或特殊格式的提交，无法安全改写。请用 Git 客户端处理。',
++  'This change would affect signed or unsupported commits. Use a Git client.')
++const wrongBackup=()=>failure('备份与当前提交不匹配，已停止恢复。','The backup does not match the current history. Restore stopped.')
++
++function parseCommit(objects,id) {
++  const obj=objects.get(id)
++  valid(obj?.type===1)
++  bounded(obj.data.length<=maxCommitBytes)
++  const raw=decode.decode(obj.data), separator=raw.indexOf('\n\n')
++  valid(separator>0 && !raw.includes('\0'))
++  const headers=raw.slice(0,separator).split('\n'), body=raw.slice(separator+2)
++  valid(/^tree [a-f0-9]{40}$/.test(headers[0]))
++  const tree=headers[0].slice(5), parents=[]
++  let i=1
++  while (/^parent [a-f0-9]{40}$/.test(headers[i])) parents.push(headers[i++].slice(7))
++  bounded(parents.length<=64)
++  valid(new Set(parents).size===parents.length)
++  function person(tag) {
++    const line=headers[i++]
++    valid(line?.startsWith(tag+' '))
++    const match=/^([^<>]* <[^<>]*>)( \d{1,12} [+-]\d{4})$/.exec(line.slice(tag.length+1))
++    valid(match)
++    return {identity:match[1],date:match[2]}
++  }
++  const author=person('author'), committer=person('committer')
++  // Never carry forward invalidated gpgsig, mergetag or unknown extra headers.
++  const plain=i===headers.length
++  valid(headers.slice(i).every(h=>!/^(tree|author|committer|parent) /.test(h)))
++  const eligible=plain && author.identity===oldPublisher && committer.identity===oldPublisher
++  return {id,tree,parents,author,committer,body,plain,eligible,length:obj.data.length}
++}
++
++function graph(objects,head) {
++  // Iterative postorder handles shared parents without recursion or revisits.
++  const commits=new Map(), visiting=new Map(), stack=[head], trees=new Set()
++  let budget=maxHistoryBytes, entries=500000
++  while (stack.length) {
++    const id=stack.pop()
++    if (commits.has(id)) continue
++    const pending=visiting.get(id)
++    if (pending) {
++      visiting.delete(id)
++      commits.set(id,pending)
++      continue
++    }
++    const commit=parseCommit(objects,id)
++    bounded((budget-=commit.length)>=0 && commits.size+visiting.size<4096)
++    visiting.set(id,commit)
++    trees.add(commit.tree)
++    valid(commit.parents.every(p=>!visiting.has(p)))
++    stack.push(id,...commit.parents.slice().reverse())
++  }
++  // Check the object closure once per distinct tree, even on long histories.
++  for (const tree of trees) {
++    const seen=new Set()
++    for (const {name,mode,oid} of treeEntries(objects,tree)) {
++      bounded(--entries>=0 && seen.size<32768)
++      valid(!seen.has(name))
++      seen.add(name)
++      checkPath(name)
++      if (mode==='40000') trees.add(oid)
++    }
++  }
++  return commits
++}
++
++async function loadGraph(packs,head) {
++  supported()
++  try {
++    valid(Array.isArray(packs) && /^[a-f0-9]{40}$/.test(head))
++    const quota=repoBudget(), objects=await unpack(packs,quota)
++    return {commits:graph(objects,head),objects,quota}
++  } catch (e) { if (e?.en) throw e; valid(false) }
++}
++
++export async function inspectHistory(packs,head) {
++  if (!head && !packs?.length) return {head:null,rows:[],total:0}
++  const {commits,objects,quota}=await loadGraph(packs,head)
++  const rows=[]
++  for (const c of commits.values()) {
++    if (!c.eligible) continue
++    const subject=Array.from(c.body.split('\n',1)[0]).slice(0,120).join('').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,' ').trim()
++    rows.push(Object.freeze({id:c.id,seconds:Number(c.author.date.split(' ')[1]),subject}))
++  }
++  rows.reverse().sort((a,b)=>b.seconds-a.seconds)
++  const history=Object.freeze({head,rows:Object.freeze(rows),total:commits.size})
++  histories.set(history,{commits,known:new Set(objects.keys()),quota})
++  return history
++}
++
++async function rewrite(commits,head,edits) {
++  valid(edits instanceof Map && edits.size>0 && edits.size<=commits.size)
++  const names=new Map(edits)
++  for (const [id,name] of names) {
++    valid(commits.get(id)?.eligible)
++    if (!name || name!==contributorName(name) || name.toLowerCase()==='tapecircle')
++      throw failure('请输入不同于 TapeCircle 的有效贡献者名称。','Enter a valid contributor name other than TapeCircle.')
++  }
++  const remapped=new Map(), changes=[], created=new Map(), identities=new Map()
++  let budget=maxHistoryBytes
++  for (const c of commits.values()) {
++    const parents=c.parents.map(id=>remapped.get(id)||id), name=names.get(c.id)
++    if (!name && parents.every((id,i)=>id===c.parents[i])) {
++      bounded((budget-=c.length)>=0)
++      continue
++    }
++    if (!c.plain) throw unsupported()
++    let body=c.body
++    if (name) {
++      if (!identities.has(name)) identities.set(name,await identityOf(name))
++      const credits=body.split(/\r?\n/).filter(line=>line===publisherCredit).length
++      valid(credits<=1)
++      if (!credits) body+=(body.endsWith('\n') ? '\n' : '\n\n')+publisherCredit+'\n'
++    }
++    const person=p=>(name ? identities.get(name) : p.identity)+p.date
++    const bytes=text('tree '+c.tree+'\n'+parents.map(p=>'parent '+p+'\n').join('')+
++      'author '+person(c.author)+'\ncommitter '+person(c.committer)+'\n\n'+body)
++    // The updated graph must still fit the same limits when re-opened to undo.
++    bounded(bytes.length<=maxCommitBytes && (budget-=bytes.length)>=0)
++    const id=await oid(1,bytes)
++    // Reject any rewrite that would collapse two commits into one.
++    valid(!created.has(id) && !commits.has(id))
++    created.set(id,bytes)
++    remapped.set(c.id,id)
++    if (name) changes.push({id:c.id,newId:id,oldName:'TapeCircle',name})
++  }
++  valid(remapped.has(head) && changes.length===names.size)
++  return {head:remapped.get(head),rewritten:created.size,changes,created}
++}
++
++export async function correctHistory(history,edits) {
++  const state=histories.get(history)
++  valid(state)
++  const {created,...result}=await rewrite(state.commits,history.head,edits)
++  const quota={...state.quota}, parts=[], packs=[]
++  let size=packOverhead, bytesTotal=0
++  async function flush() {
++    if (!parts.length) return
++    bounded(--quota.packs>=0 && (quota.bytes-=size)>=0)
++    packs.push(await sealPack(parts))
++    bytesTotal+=size
++    size=packOverhead
++    parts.length=0
++  }
++  for (const [id,bytes] of created) {
++    // An interrupted upload may have indexed these objects before updating HEAD.
++    if (state.known.has(id)) continue
++    bounded(--quota.count>=0)
++    reserve(bytes.length,quota)
++    const header=objectHeader(1,bytes.length), body=await compress(bytes,MiB)
++    valid(zlibEnd(body,0,bytes.length,quota)===body.length)
++    if (size+header.length+body.length>MiB) await flush()
++    parts.push(header,body)
++    size+=header.length+body.length
++  }
++  await flush()
++  return {...result,packs,bytesTotal,size:bytesTotal}
++}
++
++// Never treat an imported backup as permission to move the branch arbitrarily.
++// Infer edited names from the live graph, replay a valid forward correction on
++// the original graph, then require the resulting Git commit ID to match exactly.
++export async function restoreHistory(packs,head,oldHead) {
++  if (!/^[a-f0-9]{40}$/.test(oldHead) || head===oldHead) throw wrongBackup()
++  const {commits,objects}=await loadGraph(packs,oldHead)
++  try {
++    const edits=new Map(), seen=new Map(), stack=[[oldHead,head]]
++    let budget=maxHistoryBytes
++    while (stack.length) {
++      const [original,current]=stack.pop()
++      if (seen.has(original)) {
++        valid(seen.get(original)===current)
++        continue
++      }
++      seen.set(original,current)
++      if (original===current) continue
++      const from=commits.get(original), to=parseCommit(objects,current)
++      bounded((budget-=to.length)>=0)
++      valid(from.tree===to.tree && from.parents.length===to.parents.length)
++      if (from.author.identity!==to.author.identity)
++        edits.set(original,to.author.identity.slice(0,to.author.identity.indexOf(' <')))
++      from.parents.forEach((p,i)=>stack.push([p,to.parents[i]]))
++    }
++    const forward=await rewrite(commits,oldHead,edits)
++    valid(forward.head===head)
++    const changes=forward.changes.map(({id,newId,name,oldName})=>({id:newId,newId:id,oldName:name,name:oldName}))
++    return {head:oldHead,packs:[],size:0,bytesTotal:0,rewritten:forward.rewritten,changes}
++  } catch { throw wrongBackup() }
++}
+diff --git a/public/tapegit.css b/public/tapegit.css
+index 7814fbf4d8e1980f1ad8052ea1315c729b9b3d48..9bae8e911430f3a1bd0da4b36777386c0f2e2591 100644
+--- a/public/tapegit.css
++++ b/public/tapegit.css
+@@ -148,7 +148,50 @@
+ 
+ 
+ /* Optional settings are kept separate from the upload fee and mandatory consent. */
+-#workspace-view [data-to-tapegit] .tg-manage { display:flex; justify-content:center; margin-top:18px; }
++#workspace-view [data-to-tapegit] .tg-manage { display:flex; justify-content:center; margin-top:18px; flex-wrap:wrap; gap:10px; }
++#workspace-view [data-to-tapegit] .tg-h-shortcut { margin-top:14px; }
++#workspace-view [data-to-tapegit] .tg-main { scroll-margin-top:75px; }
++#workspace-view [data-to-tapegit] .tg-history { overflow-wrap:anywhere; }
++#workspace-view [data-to-tapegit] .tg-history button.tg-primary { transition:none; }
++#workspace-view [data-to-tapegit] .tg-history .tg-success p a { display:inline-flex; min-height:44px; }
++#workspace-view [data-to-tapegit] .tg-history .tg-success :is(a,button) svg { width:17px; height:17px; }
++#workspace-view [data-to-tapegit] .tg-history .tg-success .tg-actions { margin-top:6px; }
++#workspace-view [data-to-tapegit] .tg-history-help > p { margin:8px 0 20px; }
++#workspace-view [data-to-tapegit] .tg-history :is(.tg-h-top,.tg-h-meta,.tg-h-tools) { gap:6px 12px; }
++#workspace-view [data-to-tapegit] .tg-history :is(.tg-h-top,.tg-h-meta,.tg-h-tools) button.tg-btn { font-size:13px; padding:7px 11px; }
++#workspace-view [data-to-tapegit] .tg-h-meta { margin:8px 0 16px; padding-bottom:12px; border-bottom:1px solid var(--ui-line); }
++#workspace-view [data-to-tapegit] .tg-history .tg-h-tools { margin:8px 0; }
++#workspace-view [data-to-tapegit] .tg-h-tools [data-tg=history-all] { color:var(--ui-accent); }
++#workspace-view [data-to-tapegit] .tg-h-list { list-style:none; max-height:min(52vh,440px); overflow:auto; border:1px solid var(--ui-line); border-radius:12px; }
++#workspace-view [data-to-tapegit] .tg-h-list li+li { border-top:1px solid var(--ui-line); }
++#workspace-view [data-to-tapegit] .tg-h-list li:has(:checked) { background:var(--tg-tint); }
++#workspace-view [data-to-tapegit] .tg-h-list label.tg-h-item { margin:0; padding:11px 14px; display:flex; align-items:center; gap:12px; cursor:pointer; color:var(--ui-ink); }
++#workspace-view [data-to-tapegit] .tg-h-item input { flex:none; width:20px; height:20px; margin:0; accent-color:var(--ui-primary); }
++#workspace-view [data-to-tapegit] .tg-h-item small { display:block; margin-top:2px; color:var(--tg-muted); font-size:12px; font-weight:450; font-variant-numeric:tabular-nums; }
++#workspace-view [data-to-tapegit] .tg-h-list details { margin:0; padding:0 14px 0 46px; }
++#workspace-view [data-to-tapegit] .tg-h-list details[open] { padding-bottom:14px; }
++#workspace-view [data-to-tapegit] .tg-h-list summary { color:var(--ui-accent); padding:6px 0 12px; font-size:13px; }
++#workspace-view [data-to-tapegit] .tg-h-hint { font-size:13px; margin-top:6px; }
++#workspace-view [data-to-tapegit] .tg-h-hint[data-h-error] { color:var(--ui-danger,#d74842); }
++#workspace-view [data-to-tapegit] .tg-h-saved { border-top:1px solid var(--ui-line); margin-top:20px; padding-top:16px; }
++#workspace-view [data-to-tapegit] .tg-h-saved p { margin-top:5px; font-size:13px; }
++#workspace-view [data-to-tapegit] .tg-h-saved .tg-actions { margin-top:10px; }
++#workspace-view [data-to-tapegit] .tg-h-summary { padding:14px 16px; border-radius:12px; background:var(--tg-tint); margin-top:12px; }
++#workspace-view [data-to-tapegit] .tg-h-summary strong { color:var(--ui-accent); font-size:16px; }
++#workspace-view [data-to-tapegit] .tg-h-summary p { margin-top:6px; font-size:13px; }
++#workspace-view [data-to-tapegit] .tg-h-summary small { display:block; margin-top:6px; color:var(--tg-muted); }
++#workspace-view [data-to-tapegit] [data-h-review] .tg-h-list li { padding:10px 14px; }
++#workspace-view [data-to-tapegit] .tg-h-ids { display:block; color:var(--tg-muted); font-size:12px; }
++@media(max-width:540px) {
++ #workspace-view [data-to-tapegit] .tg-manage button.tg-btn { flex:1 1 210px; }
++ #workspace-view [data-to-tapegit] .tg-h-list label.tg-h-item { padding:10px; gap:9px; }
++ #workspace-view [data-to-tapegit] .tg-h-list details { padding-left:39px; }
++ #workspace-view [data-to-tapegit] .tg-h-list summary { min-height:44px; }
++ #workspace-view [data-to-tapegit] .tg-history .tg-actions button.tg-primary { flex-basis:100%; }
++ #workspace-view [data-to-tapegit] .tg-history .tg-actions button.tg-btn { padding-inline:9px; }
++ #workspace-view [data-to-tapegit] .tg-history dl { padding:12px; font-size:13px; }
++ #workspace-view [data-to-tapegit] .tg-history .tg-h-ids { font-size:11px; }
++}
+ #workspace-view [data-to-tapegit] .tg-settings { margin:20px 0; padding:14px 16px; border:1px solid var(--ui-line); border-radius:12px; background:var(--ui-surface); }
+ #workspace-view [data-to-tapegit] .tg-settings .tg-row { margin-bottom:6px; gap:4px 12px; }
+ #workspace-view [data-to-tapegit] .tg-settings [data-option] { padding:12px 0; overflow-wrap:anywhere; }
